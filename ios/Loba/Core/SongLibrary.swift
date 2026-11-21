@@ -11,6 +11,9 @@ struct LibrarySong: Decodable, Identifiable, Equatable {
 /// Foreground listening is explicit, independent from the ambient-music preference.
 @MainActor @Observable
 final class SongLibrary {
+    static let shared = SongLibrary()
+    private var foregrounded = true
+    private var speaking = false
     var songs: [LibrarySong] = []
     var selected: LibrarySong?
     var playing = false
@@ -33,10 +36,10 @@ final class SongLibrary {
     private static let audioQueue = DispatchQueue(label:"loba.song-library-session")
 
     func open() async {
-        guard !opened else { return }
+        BackgroundMusic.shared.library(true)
+        if opened { if songs.isEmpty { await load() }; return }
         opened = true
         Voice.stop()
-        BackgroundMusic.shared.library(true)
         tick = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
             Task { @MainActor in
                 guard let self else { return }
@@ -78,7 +81,8 @@ final class SongLibrary {
         UserDefaults.standard.set(Array(favorites),forKey:"loba-favorite-songs")
     }
     func play(_ song: LibrarySong) {
-        guard opened else { return }
+        guard opened, BackgroundMusic.shared.enabled, !BackgroundMusic.shared.mutedAll else { return }
+        BackgroundMusic.shared.library(true)
         generation += 1
         let token = generation
         error = false; selected = song; elapsed = 0; duration = 0
@@ -91,7 +95,7 @@ final class SongLibrary {
         end = NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:item,queue:.main) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.opened, self.generation == token else { return }
-                if self.repeatSong { self.player.seek(to:.zero); self.player.play() } else { self.next() }
+                if self.repeatSong { self.player.seek(to:.zero); self.syncPlayback() } else { self.next() }
             }
         }
         failed = NotificationCenter.default.addObserver(forName:.AVPlayerItemFailedToPlayToEndTime,object:item,queue:.main) { [weak self] _ in
@@ -108,13 +112,15 @@ final class SongLibrary {
                 try AVAudioSession.sharedInstance().setCategory(.playback)
                 try AVAudioSession.sharedInstance().setActive(true)
                 Task { @MainActor [weak self] in
-                    guard let self, self.opened, self.playing, self.generation == token else { return }
+                    guard let self, self.opened, self.playing, self.generation == token, self.foregrounded, !self.speaking, BackgroundMusic.shared.enabled, !BackgroundMusic.shared.mutedAll else { return }
                     self.player.play()
                 }
             } catch { Task { @MainActor [weak self] in guard let self, self.opened, self.generation == token else { return }; self.pause(); self.error = true } }
         }
     }
     func toggle() {
+        guard BackgroundMusic.shared.enabled, !BackgroundMusic.shared.mutedAll else { return }
+        BackgroundMusic.shared.library(true)
         if playing { pause() }
         else if let selected { if error || player.currentItem == nil { play(selected) } else { playing = true; activateAndPlay() } }
         else if let first = songs.first { play(first) }
@@ -134,6 +140,14 @@ final class SongLibrary {
         status?.invalidate(); status = nil
         for observer in [end, failed].compactMap({$0}) { NotificationCenter.default.removeObserver(observer) }
         end = nil; failed = nil
+    }
+    // The sheet owns presentation; the shared player owns playback.
+    func leave() { if selected == nil { BackgroundMusic.shared.library(false) } }
+    func foreground(_ value: Bool) { foregrounded = value; syncPlayback() }
+    func voice(_ value: Bool) { speaking = value; syncPlayback() }
+    private func syncPlayback() {
+        if playing && foregrounded && !speaking { activateAndPlay() }
+        else { player.pause() }
     }
     func close() {
         guard opened else { return }

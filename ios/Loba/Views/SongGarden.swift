@@ -29,17 +29,49 @@ struct SongGarden: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var library = SongLibrary()
+    @State private var library = SongLibrary.shared
     @State private var favoritesOnly = false
     @State private var born = Date()
     private var visible: [LibrarySong] { library.songs.filter { !favoritesOnly || library.favorites.contains($0.id) } }
     private var accent: Color { songColors[library.selected?.artwork ?? 0] }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment:.leading,spacing:22) {
-                header
-                stage
+        let wide = Tablet.shared.wide
+        Group {
+            // An iPad on its side: Loba's stage stays on the left and the songs scroll beside it.
+            if wide {
+                HStack(alignment:.top,spacing:28) {
+                    ScrollView { VStack(alignment:.leading,spacing:22) { header; stage }.padding(.vertical,20) }.frame(maxWidth:460)
+                    ScrollView { VStack(alignment:.leading,spacing:22) { list }.padding(.vertical,20) }
+                }.padding(.horizontal,24).frame(maxWidth:1240).frame(maxWidth:.infinity)
+            } else {
+                ScrollView {
+                    VStack(alignment:.leading,spacing:22) { header; stage; list }.frame(maxWidth:760).padding(20).frame(maxWidth:.infinity)
+                }
+            }
+        }
+        .background(Color(hex:"fcf9f2").ignoresSafeArea())
+        .safeAreaInset(edge:.bottom) {
+            // The stage is always in view on a wide screen, so the small player is only for the stacked layout.
+            if let song = library.selected, !wide {
+                HStack(spacing:12) {
+                    Image(systemName:"music.note").font(.system(size:22,weight:.bold)).foregroundStyle(Color.sun).frame(width:32)
+                    VStack(alignment:.leading,spacing:2) {
+                        Text(L("À L’ÉCOUTE", "NOW PLAYING")).font(.text(10,.heavy)).tracking(1).foregroundStyle(Color.white.opacity(0.65))
+                        Text(song.title).font(.text(16,.heavy)).foregroundStyle(.white).lineLimit(2)
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                    Button { library.toggle() } label: { Image(systemName:library.playing ? "pause.fill" : "play.fill").font(.system(size:20,weight:.bold)).foregroundStyle(Color.ink).frame(width:48,height:48).background(Color.sun,in:Circle()) }.accessibilityLabel(library.playing ? L("Pause", "Pause") : L("Écouter", "Play"))
+                    Button { library.next() } label: { Image(systemName:"forward.end.fill").font(.system(size:20)).foregroundStyle(.white).frame(width:44,height:48) }.accessibilityLabel(L("Chanson suivante", "Next song"))
+                }.padding(14).background(Color.ink,in:RoundedRectangle(cornerRadius:24)).padding(.horizontal,16).padding(.vertical,8).frame(maxWidth:760)
+            }
+        }
+        .task { await library.open() }
+        .onDisappear { library.leave() }
+    }
+    @ViewBuilder private var list: some View {
+                if BackgroundMusic.shared.mutedAll || !BackgroundMusic.shared.enabled {
+                    Text(L("La musique est coupée dans Profil → Réglages.", "Music is muted in Profile → Settings.")).font(.text(14,.bold)).foregroundStyle(Color.ink2).padding().card()
+                }
                 if library.loading { ProgressView(L("On prépare la musique…", "Warming up the music…")).frame(maxWidth:.infinity).padding() }
                 if library.error {
                     VStack(spacing:10) {
@@ -66,25 +98,6 @@ struct SongGarden: View {
                     }.frame(maxWidth:.infinity).multilineTextAlignment(.center).padding(28)
                 }
                 HStack { Spacer(); Text("🇨🇩"); Text(L("Les chansons de chez nous", "The songs we grew up with")).font(.text(13)); Spacer() }.foregroundStyle(Color.ink2).padding(.vertical,12)
-            }.frame(maxWidth:760).padding(20).frame(maxWidth:.infinity)
-        }
-        .background(Color(hex:"fcf9f2").ignoresSafeArea())
-        .safeAreaInset(edge:.bottom) {
-            if let song = library.selected {
-                HStack(spacing:12) {
-                    Image(systemName:"music.note").font(.system(size:22,weight:.bold)).foregroundStyle(Color.sun).frame(width:32)
-                    VStack(alignment:.leading,spacing:2) {
-                        Text(L("À L’ÉCOUTE", "NOW PLAYING")).font(.text(10,.heavy)).tracking(1).foregroundStyle(Color.white.opacity(0.65))
-                        Text(song.title).font(.text(16,.heavy)).foregroundStyle(.white).lineLimit(2)
-                    }.frame(maxWidth:.infinity,alignment:.leading)
-                    Button { library.toggle() } label: { Image(systemName:library.playing ? "pause.fill" : "play.fill").font(.system(size:20,weight:.bold)).foregroundStyle(Color.ink).frame(width:48,height:48).background(Color.sun,in:Circle()) }.accessibilityLabel(library.playing ? L("Pause", "Pause") : L("Écouter", "Play"))
-                    Button { library.next() } label: { Image(systemName:"forward.end.fill").font(.system(size:20)).foregroundStyle(.white).frame(width:44,height:48) }.accessibilityLabel(L("Chanson suivante", "Next song"))
-                }.padding(14).background(Color.ink,in:RoundedRectangle(cornerRadius:24)).padding(.horizontal,16).padding(.vertical,8)
-            }
-        }
-        .task { await library.open() }
-        .onDisappear { library.close() }
-        .onChange(of:scene) { _, value in if value != .active { library.pause() } }
     }
     private var header: some View {
         HStack(alignment:.top,spacing:14) {

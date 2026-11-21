@@ -2,6 +2,9 @@ import SwiftUI
 
 struct TabsView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var width
+    /// An iPad gets Loba's own icons in a rail down the left side; a phone keeps the bar at the bottom.
+    private var rail: Bool { width == .regular }
     @State private var tab: Int = {
         #if DEBUG
         ["practice": 1, "quests": 2, "shop": 3, "profile": 4][DebugLaunch.screen ?? ""] ?? 0
@@ -12,13 +15,29 @@ struct TabsView: View {
 
     var body: some View {
         let claimable = Rules.dailyQuests(store.state, store.today).filter { $0.done && !store.state.daily.claimed.contains($0.id.rawValue) }.count
-        TabView(selection: $tab) {
-            tabPage(PathView(), "navLearn", L("Apprendre", "Learn"), 0)
-            tabPage(PracticeView(), "dumbbell", L("Pratique", "Practice"), 1)
-            tabPage(QuestsView(), "target", L("Quêtes", "Quests"), 2).badge(claimable)
-            tabPage(ShopView(), "navShop", L("Boutique", "Shop"), 3)
-            tabPage(ProfileView(), "navProfile", L("Profil", "Profile"), 4)
+        HStack(spacing: 0) {
+            if rail {
+                VStack(spacing: 6) {
+                    railItem("navLearn", L("Apprendre", "Learn"), 0)
+                    railItem("dumbbell", L("Pratique", "Practice"), 1)
+                    railItem("target", L("Quêtes", "Quests"), 2, badge: claimable)
+                    railItem("navShop", L("Boutique", "Shop"), 3)
+                    railItem("navProfile", L("Profil", "Profile"), 4)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10).padding(.top, 14)
+                .background(Color.white)
+                .overlay(alignment: .trailing) { Rectangle().fill(Color.line).frame(width: 2).ignoresSafeArea() }
+            }
+            TabView(selection: $tab) {
+                tabPage(PathView(), "navLearn", L("Apprendre", "Learn"), 0)
+                tabPage(PracticeView(), "dumbbell", L("Pratique", "Practice"), 1)
+                tabPage(QuestsView(), "target", L("Quêtes", "Quests"), 2).badge(claimable)
+                tabPage(ShopView(), "navShop", L("Boutique", "Shop"), 3)
+                tabPage(ProfileView(), "navProfile", L("Profil", "Profile"), 4)
+            }
         }
+        .background(Color.white)
         .onAppear { BackgroundMusic.shared.browse(true) }
         .onDisappear { BackgroundMusic.shared.browse(false) }
         .onChange(of: tab) { Sfx.play(.tap); Haptic.tap() }
@@ -26,15 +45,38 @@ struct TabsView: View {
 
     private func tabPage(_ view: some View, _ art: String, _ label: String, _ tag: Int) -> some View {
         VStack(spacing: 0) {
-            StatsBar()
-            view
+            StatsBar().frame(maxWidth: 760)
+            view.frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
         }
         .background(Color.white)
+        .toolbar(rail ? .hidden : .automatic, for: .tabBar)
         .tabItem {
             Image(uiImage: Self.icon(art)).renderingMode(.original)
             Text(label)
         }
         .tag(tag)
+    }
+
+    private func railItem(_ art: String, _ label: String, _ tag: Int, badge: Int = 0) -> some View {
+        let on = tab == tag
+        return Button { tab = tag } label: {
+            VStack(spacing: 4) {
+                Art(name: art, size: 36)
+                    .overlay(alignment: .topTrailing) {
+                        if badge > 0 {
+                            Text("\(badge)").font(.text(12, .heavy)).foregroundStyle(.white).frame(minWidth: 20, minHeight: 20)
+                                .background(Circle().fill(Color.coral)).offset(x: 10, y: -6)
+                        }
+                    }
+                Text(label).font(.text(13, .heavy)).foregroundStyle(on ? Color.sky : .muted).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(width: 84).padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 16).fill(on ? Color.skyTint : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(on ? Color.sky.opacity(0.5) : .clear, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label).accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
     }
 
     /// Tab bars want small fixed-size images; the artwork is drawn at 30 points.

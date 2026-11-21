@@ -66,16 +66,15 @@ struct StoryView: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
 
-            VStack(spacing: 10) {
-                StoryStage(page: min(page, 7), drift: drift, shout: "\(word("sibling")) !")
+            let wide = Tablet.shared.wide
+            let stage = StoryStage(page: min(page, 7), drift: drift, shout: "\(word("sibling")) !")
                     .frame(maxWidth: .infinity).aspectRatio(330 / 264, contentMode: .fit)
                     .overlay { if page == 0 { cover(ui) } }
                     .clipShape(RoundedRectangle(cornerRadius: 18))
                     .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.cocoa, lineWidth: 3))
                     .id(min(page, 7))
                     .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.04)), removal: .opacity))
-                KubaBand(height: 12).clipShape(Capsule())
-                ScrollView {
+            let words = ScrollView {
                     Group {
                         if page == 0 { opening(ui) } else if page == last { ending(ui) } else { reading(ui) }
                     }
@@ -86,12 +85,31 @@ struct StoryView: View {
                 .background(RoundedRectangle(cornerRadius: 18).fill(Color.paper))
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(hex: "e2cfa0"), style: StrokeStyle(lineWidth: 2, dash: [7, 6])).padding(8).allowsHitTesting(false))
                 .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.cocoa, lineWidth: 3))
+            Group {
+                // An iPad on its side: the book lies open, picture on the left page and words on the right.
+                if wide {
+                    GeometryReader { geo in
+                        HStack(spacing: 12) {
+                            stage.frame(width: min(geo.size.width * 0.58, geo.size.height * 330 / 264))
+                            words
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                } else {
+                    VStack(spacing: 10) {
+                        stage
+                        KubaBand(height: 12).clipShape(Capsule())
+                        words
+                    }
+                }
             }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 28).fill(Color.sand))
             .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(Color.cocoa, lineWidth: 4))
             .background(RoundedRectangle(cornerRadius: 28).fill(Color.cocoa.opacity(0.55)).offset(y: 8))
             .padding(.horizontal, 14).padding(.bottom, 8)
+            // In portrait the picture is as tall as it is wide: keep it small enough to leave room for the words.
+            .readable(wide ? 1240 : Tablet.shared.size.height > 0 ? min(700, Tablet.shared.size.height * 0.6) : 700)
 
             HStack(spacing: 18) {
                 arrow("chevron.left", disabled: page == 0) { go(page - 1) }

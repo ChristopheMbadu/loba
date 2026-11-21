@@ -13,7 +13,7 @@ struct LobaApp: App {
                 .environment(store)
                 .preferredColorScheme(.light)
                 .tint(.sky)
-                .task { Sfx.warmUp(); await store.start() }
+                .task { Sfx.warmUp(); BackgroundMusic.shared.foreground(true); await store.start() }
                 .task { await DRC.refresh() }
                 .onChange(of: phase) { _, new in
                     BackgroundMusic.shared.foreground(new == .active)
@@ -47,6 +47,9 @@ struct RootView: View {
             for _ in 0..<30 where !store.admitted && !store.ready { try? await Task.sleep(for: .seconds(0.1)) }
             withAnimation(.easeInOut(duration: 0.4)) { launched = true }
         }
+        .background(GeometryReader { geo in
+            Color.clear.onAppear { Tablet.shared.size = geo.size }.onChange(of: geo.size) { _, new in Tablet.shared.size = new }
+        })
         .animation(.easeInOut(duration: 0.3), value: store.admitted)
         .animation(.easeInOut(duration: 0.3), value: store.state.onboarded)
         #if DEBUG
@@ -73,10 +76,18 @@ struct DebugLaunch: ViewModifier {
                 guard ProcessInfo.processInfo.arguments.contains("-demo") else { return }
                 store.continueAsGuest()
                 if !store.state.onboarded { store.finishOnboarding(lang: "ln", goal: 20) }
-                if ["story", "lesson", "build", "review", "puzzle", "puzzles", "map"].contains(Self.screen ?? "") { cover = Self.screen }
+                if ["story", "lesson", "build", "review", "puzzle", "puzzles", "map", "songs", "phrasebook", "guess"].contains(Self.screen ?? "") { cover = Self.screen }
+                // `-landscape` turns an iPad on its side and `-portrait` stands it back up, for screenshots.
+                let args = ProcessInfo.processInfo.arguments
+                if args.contains("-landscape") || args.contains("-portrait"), let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+                    scene.requestGeometryUpdate(.iOS(interfaceOrientations: args.contains("-landscape") ? .landscapeRight : .portrait))
+                }
             }
             .fullScreenCover(item: $cover) { name in
                 if name == "story" { StoryView() }
+                else if name == "songs" { SongGarden() }
+                else if name == "phrasebook" { PhrasebookView(key: Notebook.key(store), words: Rules.unlockedWords(store.state, store.units).filter(\.guessWord), ui: store.state.ui) }
+                else if name == "guess" { GuessWordGame(words: Rules.unlockedWords(store.state, store.units).filter(\.guessWord), ui: store.state.ui, notebook: Notebook.key(store)) }
                 else if name == "map" { MapGameView() }
                 else if name == "puzzle" || name == "puzzles" { PuzzleHub(autostart: name == "puzzle") }
                 else if name == "review" { LessonView(mode: .practice(.review)) }
@@ -112,7 +123,37 @@ struct LandingView: View {
             }
             .padding(.horizontal, 24).padding(.top, 8)
 
-            Spacer(minLength: 12)
+            if Tablet.shared.wide {
+                HStack(spacing: 40) {
+                    hero.scaleEffect(1.25).frame(maxWidth: .infinity)
+                    VStack(spacing: 28) { pitch; actions }.frame(maxWidth: 460).frame(maxWidth: .infinity)
+                }
+                .padding(.horizontal, 40).frame(maxWidth: 1100).frame(maxHeight: .infinity)
+            } else {
+                Spacer(minLength: 12)
+                hero
+                Spacer(minLength: 12)
+                pitch.readable(560)
+                Spacer(minLength: 16)
+                actions.readable(520)
+            }
+        }
+        .background(Color.white)
+        .onAppear {
+            withAnimation(.spring(duration: 0.6, bounce: 0.4)) { appeared = true }
+            withAnimation(.easeInOut(duration: 1.7).repeatForever(autoreverses: true)) { bob = true }
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2.6))
+                withAnimation(.spring(duration: 0.4, bounce: 0.4)) { greeting += 1 }
+            }
+        }
+        .sheet(item: $auth) { AuthView(mode: $0) }
+        .fullScreenCover(isPresented: $story) { StoryView() }
+    }
+
+    private var hero: some View {
             ZStack(alignment: .topLeading) {
                 Circle().fill(LinearGradient(colors: [Color(hex: "cfeafd"), Color.skyTint, Color(hex: "fff3d6")], startPoint: .top, endPoint: .bottom)).frame(width: 290, height: 290)
                     .overlay(alignment: .topTrailing) {
@@ -136,8 +177,9 @@ struct LandingView: View {
                 .offset(x: -18, y: 4)
             }
             .scaleEffect(appeared ? 1 : 0.85).opacity(appeared ? 1 : 0)
+    }
 
-            Spacer(minLength: 12)
+    private var pitch: some View {
             VStack(spacing: 10) {
                 Text(L("Parle enfin la langue de la famille.", "Finally speak the family language."))
                     .font(.display(32)).foregroundStyle(Color.ink).multilineTextAlignment(.center).minimumScaleFactor(0.8)
@@ -145,8 +187,9 @@ struct LandingView: View {
                     .font(.text(17)).foregroundStyle(Color.ink2).multilineTextAlignment(.center)
             }
             .padding(.horizontal, 28)
+    }
 
-            Spacer(minLength: 16)
+    private var actions: some View {
             VStack(spacing: 10) {
                 Button(L("Commencer", "Get started")) { auth = .signup }.buttonStyle(.chunky(.green))
                 Button(L("J’ai déjà un compte", "I already have an account")) { auth = .login }.buttonStyle(.chunky(.outline))
@@ -157,20 +200,6 @@ struct LandingView: View {
                 .font(.text(14, .bold)).foregroundStyle(Color.ink2).padding(.top, 4)
             }
             .padding(.horizontal, 24).padding(.bottom, 12)
-        }
-        .background(Color.white)
-        .onAppear {
-            withAnimation(.spring(duration: 0.6, bounce: 0.4)) { appeared = true }
-            withAnimation(.easeInOut(duration: 1.7).repeatForever(autoreverses: true)) { bob = true }
-        }
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2.6))
-                withAnimation(.spring(duration: 0.4, bounce: 0.4)) { greeting += 1 }
-            }
-        }
-        .sheet(item: $auth) { AuthView(mode: $0) }
-        .fullScreenCover(isPresented: $story) { StoryView() }
     }
 }
 
@@ -492,6 +521,7 @@ struct OnboardingView: View {
             }
             .buttonStyle(.chunky(.green)).disabled(lang.isEmpty).padding(20)
         }
+        .readable(640)
         .background(Color.white)
         .onAppear {
             lang = store.catalog.curriculum[store.state.lang] != nil ? store.state.lang : store.catalog.languages.first?.code ?? ""

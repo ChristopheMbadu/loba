@@ -157,7 +157,7 @@ struct GuessWordGame: View {
             Spacer()
         }
         .font(.text(18)).foregroundStyle(horizontal ? Color.white : Color.ink).multilineTextAlignment(.center)
-        .padding(20).frame(maxWidth: .infinity).background(backdrop.ignoresSafeArea())
+        .padding(20).readable(horizontal ? 900 : 620).background(backdrop.ignoresSafeArea())
         .task(id: scenePhase == .active ? feedback : nil) {
             guard feedback != nil, scenePhase == .active else { return }
             do { try await Task.sleep(for: .milliseconds(900)) } catch { return }

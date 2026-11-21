@@ -9,16 +9,21 @@ struct SplashView: View {
         GeometryReader { geometry in
             ZStack {
                 Color("LaunchBackground").ignoresSafeArea()
-                Image("RaffiaSplash")
-                    .resizable()
-                    .mask {
-                        LinearGradient(stops: [
-                            .init(color: .clear, location: 0.14),
-                            .init(color: .white, location: 0.22)
-                        ], startPoint: .top, endPoint: .bottom)
+                // The woven band along the bottom. The picture is a phone-shaped sheet, so on a wide screen
+                // it is repeated side by side (every other copy mirrored, to hide the joins) rather than stretched.
+                let tile = min(geometry.size.width, 620), copies = Int((geometry.size.width / tile).rounded(.up))
+                HStack(spacing: 0) {
+                    ForEach(0..<copies, id: \.self) { n in
+                        Image("RaffiaSplash")
+                            .resizable().aspectRatio(contentMode: .fill)
+                            .frame(width: tile, height: tile * 1797 / 875 * 0.11, alignment: .bottom).clipped()
+                            .scaleEffect(x: n.isMultiple(of: 2) ? 1 : -1)
                     }
-                    .ignoresSafeArea()
-                    .accessibilityHidden(true)
+                }
+                .frame(width: geometry.size.width, alignment: .center).clipped()
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
                 VStack(spacing: 8) {
                     HeritageLottie(name: "owl-laughing", playing: !reduceMotion)
                         .frame(width: min(geometry.size.width * 0.78, 340),

@@ -211,6 +211,17 @@ struct StatsBar: View {
             stat("gem", "\(s.gems)", .sky)
             Spacer()
             stat(s.hearts > 0 ? "heart" : "heartOff", "\(s.hearts)", .coral)
+            Spacer(minLength: 8)
+            Button { BackgroundMusic.shared.toggleMute() } label: {
+                Image(systemName: BackgroundMusic.shared.mutedAll ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundStyle(BackgroundMusic.shared.mutedAll ? Color.muted : Color.sky)
+                    .frame(width: 44, height: 44)
+                    .background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L(BackgroundMusic.shared.mutedAll ? "Activer le son" : "Couper le son", BackgroundMusic.shared.mutedAll ? "Unmute audio" : "Mute audio"))
+            .accessibilityValue(L(BackgroundMusic.shared.mutedAll ? "Son coupé" : "Son activé", BackgroundMusic.shared.mutedAll ? "Muted" : "Sound on"))
         }
         .padding(.horizontal, 20).padding(.vertical, 10)
         .background(.white)
@@ -285,4 +296,19 @@ struct Bubble<Content: View>: View {
             .background(RoundedRectangle(cornerRadius: 18).fill(.white))
             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.line, lineWidth: 2))
     }
+}
+
+// MARK: - Tablets
+
+/// The window's size, so a screen can lay itself out for an iPad on its side.
+@Observable final class Tablet {
+    static let shared = Tablet()
+    var size = CGSize.zero
+    /// Wide and low: an iPad in landscape. Pictures then sit on the left with the words beside them.
+    var wide: Bool { size.width >= 840 && size.width > size.height }
+}
+
+extension View {
+    /// Keeps a column of content at a comfortable reading width, centred, on large screens.
+    func readable(_ max: CGFloat = 640) -> some View { frame(maxWidth: max).frame(maxWidth: .infinity) }
 }

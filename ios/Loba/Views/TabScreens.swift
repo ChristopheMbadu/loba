@@ -258,7 +258,16 @@ struct ProfileView: View {
                         }
                         .tint(.sky)
                     }
-                    toggle(L("Musique de fond", "Background music"), BackgroundMusic.shared.enabled) { BackgroundMusic.shared.toggle() }
+                    toggle(L("Couper tous les sons", "Mute all audio"), BackgroundMusic.shared.mutedAll) { BackgroundMusic.shared.toggleMute() }
+                    VStack(alignment:.leading,spacing:10) {
+                        Text(L("Ambiance musicale", "Music style")).font(.text(16,.bold)).foregroundStyle(Color.ink)
+                        Picker(L("Ambiance musicale", "Music style"), selection:Binding(get:{BackgroundMusic.shared.style},set:{BackgroundMusic.shared.setStyle($0)})) {
+                            Text(L("Traditionnelles", "Traditional songs")).tag("traditional")
+                            Text(L("Instrumentales", "Game instrumentals")).tag("instrumental")
+                        }.pickerStyle(.segmented)
+                        Text(L("Chansons de chez nous ou mélodies de jeu sans paroles. Le mode silencieux garde ton choix.", "Songs from home or game tunes without vocals. Muting keeps your choice.")).font(.text(12)).foregroundStyle(Color.muted)
+                    }.padding(.vertical,12)
+                    toggle(L("Musique (fond et chansons)", "Music (background & songs)"), BackgroundMusic.shared.enabled) { BackgroundMusic.shared.toggle() }
                     toggle(L("Effets sonores", "Sound effects"), s.sound) { store.toggleSound() }
                     toggle(L("Enregistrements audio", "Audio recordings"), s.voice) { store.toggleVoice() }
                     toggle(L("Rappel du soir (19 h)", "Evening reminder (7 pm)"), reminder) { Task { reminder = await Reminder.set(!reminder) } }

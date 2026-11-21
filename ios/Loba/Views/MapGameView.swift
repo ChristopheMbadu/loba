@@ -30,6 +30,7 @@ struct MapGameView: View {
             case .book: MapBook()
             }
         }
+        .readable(Tablet.shared.wide ? 1240 : 720)
         .background(Color.white.ignoresSafeArea())
         .onAppear {
             Satellite.shared.load()
@@ -138,6 +139,23 @@ struct PieceShape: View {
     }
 }
 
+/// An iPad on its side: the map on the left, as large as the height allows, and everything else beside it.
+private struct MapSplit<Map: View, Side: View>: View {
+    var window: CGRect = DRC.shared.whole
+    @ViewBuilder var map: Map
+    @ViewBuilder var side: Side
+    var body: some View {
+        GeometryReader { geo in
+            HStack(alignment: .top, spacing: 18) {
+                VStack(spacing: 8) { map }.frame(width: min(geo.size.width * 0.58, (geo.size.height - 28) * window.width / window.height))
+                side.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .padding(.horizontal, 16).padding(.bottom, 8)
+    }
+}
+
 private struct MapStars: View {
     let n: Int
     var size: CGFloat = 20
@@ -194,9 +212,26 @@ private struct MapHub: View {
         let ui = store.state.ui, stars = MapProgress.stars, stamps = MapProgress.stamps
         let next = drc.regions.first { stars[$0.id] == nil }
         let expertOpen = stars["hard"] != nil || drc.regions.allSatisfy { stars[$0.id] != nil }
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+        if Tablet.shared.wide {
+            MapSplit {
                 MapCanvas(tone: { stamps.contains($0) ? .placed : .slot })
+                MapCredits()
+            } side: {
+                ScrollView { VStack(alignment: .leading, spacing: 14) { rest(ui, stars, stamps, next, expertOpen) }.padding(.bottom, 20) }
+            }
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    MapCanvas(tone: { stamps.contains($0) ? .placed : .slot })
+                    rest(ui, stars, stamps, next, expertOpen)
+                    MapCredits()
+                }
+                .padding(.horizontal, 16).padding(.bottom, 20)
+            }
+        }
+    }
+
+    @ViewBuilder private func rest(_ ui: UiLang, _ stars: [String: Int], _ stamps: [String], _ next: MapRegion?, _ expertOpen: Bool) -> some View {
                 HStack(spacing: 4) {
                     LobaView(mood: .wave, size: 92)
                     Bubble { Text(L("Remets chaque province à sa place et découvre notre pays.", "Put every province back in its place and discover our country.")).font(.text(15, .bold)).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true) }
@@ -233,11 +268,7 @@ private struct MapHub: View {
                 Text(L("Encore plus", "Even more")).font(.display(22)).foregroundStyle(Color.ink).padding(.top, 8)
                 card(tint: .plum, title: L("Quiz éclair", "Quick quiz"), text: L("Où est-ce ? Quel est le chef-lieu ?", "Where is it? What is its capital?"), action: { go(.quiz(Array((stamps.count >= 4 ? stamps : drc.ids).shuffled().prefix(8)))) }) { Text("⚡").font(.system(size: 32)) }
                 card(tint: .leaf, title: "Atlas", text: L("Touche une province pour tout savoir.", "Tap a province to learn all about it."), action: { go(.atlas) }) { Text("🧭").font(.system(size: 32)) }
-                card(tint: .sunShade, title: L("Histoire et cultures", "History and cultures"), text: L("Des royaumes à la rumba.", "From kingdoms to rumba."), action: { go(.book) }) { Text("📜").font(.system(size: 32)) }
-                MapCredits()
-            }
-            .padding(.horizontal, 16).padding(.bottom, 20)
-        }
+                card(tint: .sunShade, title: L("Histoire et cultures", "History and cultures"), text: L("Un magazine à explorer.", "A magazine to explore."), action: { go(.book) }) { Text("📜").font(.system(size: 32)) }
     }
 
     private func card(tint: Color, selected: Bool = false, eyebrow: String? = nil, title: String, text: String? = nil, stars: Int? = nil, action: @escaping () -> Void, @ViewBuilder art: () -> some View) -> some View {
@@ -301,15 +332,16 @@ private struct MapPuzzle: View {
         // Hard mode gives no written hint, and the place only glows after three misses.
         let hinted = current.map { (misses[$0] ?? 0) >= (region == nil ? 3 : 2) } ?? false
         let finished = xp != nil && reveal == nil
+        let wide = Tablet.shared.wide
         VStack(spacing: 12) {
-            if finished { done(ui) } else {
-                HStack(spacing: 10) {
+            if finished { done(ui).readable(640) } else {
+                let bar = HStack(spacing: 10) {
                     Text(region?.name(ui) ?? (hard ? L("Mode difficile", "Hard mode") : L("Le grand défi", "The big challenge"))).font(.text(14, .heavy)).foregroundStyle(.white)
                         .padding(.horizontal, 12).padding(.vertical, 5).background(Capsule().fill(region?.tint ?? .coral))
                     Meter(value: Double(placed.count) / Double(max(1, ids.count)), color: .leaf, height: 12)
                     Text("\(placed.count)/\(ids.count)").font(.display(18)).foregroundStyle(Color.leafShade)
                 }
-                MapCanvas(window: window, outlines: region != nil || hard, labels: Set(placed.filter { region != nil || $0 == reveal }), tone: { id in
+                let map = MapCanvas(window: window, outlines: region != nil || hard, labels: Set(placed.filter { region != nil || $0 == reveal }), tone: { id in
                     placed.contains(id) ? .placed : id == wrong ? .wrong : id == current && hinted ? .hint : ids.contains(id) ? .slot : .quiet
                 }, onTap: { id in
                     // Tapping the place works as well as dragging: easier for small hands.
@@ -317,7 +349,7 @@ private struct MapPuzzle: View {
                 })
                 .background(GeometryReader { geo in Color.clear.preference(key: MapFrameKey.self, value: geo.frame(in: .named("mapgame"))) })
                 .onPreferenceChange(MapFrameKey.self) { mapFrame = $0 }
-
+                let hand = Group {
                 if let reveal {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(L("Bien joué !", "Well done!")).font(.display(20)).foregroundStyle(Color.leafShade)
@@ -328,7 +360,15 @@ private struct MapPuzzle: View {
                 } else if let current {
                     tray(drc.province(current), ui).id(current).transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                Spacer(minLength: 0)
+                }
+                if wide {
+                    MapSplit(window: window) { map } side: { VStack(spacing: 14) { bar; hand; Spacer(minLength: 0) } }.padding(.horizontal, -14)
+                } else {
+                    bar
+                    map
+                    hand
+                    Spacer(minLength: 0)
+                }
             }
         }
         .padding(.horizontal, 14)
@@ -470,16 +510,16 @@ private struct MapQuiz: View {
         VStack(spacing: 12) {
             if let q = queue.first {
                 let p = drc.province(q.id)
-                HStack(spacing: 10) {
+                let bar = HStack(spacing: 10) {
                     Text(L("Quiz éclair", "Quick quiz")).font(.text(14, .heavy)).foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 5).background(Capsule().fill(Color.plum))
                     Meter(value: Double(asked) / Double(max(1, total)), color: .leaf, height: 12)
                     Text("\(min(asked + 1, total))/\(total)").font(.display(18)).foregroundStyle(Color.leafShade)
                 }
-                MapCanvas(labels: answer == nil ? [] : [q.id], tone: { id in
+                let map = MapCanvas(labels: answer == nil ? [] : [q.id], tone: { id in
                     if let answer { return id == q.id ? .right : id == answer ? .wrong : .open }
                     return !q.find && id == q.id ? .hint : .open
                 }, onTap: q.find && answer == nil ? { id in if let id { pick(id, q) } } : nil)
-                ScrollView {
+                let ask = ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         (q.find ? Text("\(L("Touche", "Tap")) ") + Text(p.name).foregroundColor(.skyShade)
                                 : Text(p.name).foregroundColor(.skyShade) + Text(L(" : quel est son chef-lieu ?", ": what is its capital?")))
@@ -506,6 +546,13 @@ private struct MapQuiz: View {
                         }
                     }
                 }
+                if Tablet.shared.wide {
+                    MapSplit { map } side: { VStack(spacing: 14) { bar; ask } }.padding(.horizontal, -14)
+                } else {
+                    bar
+                    map
+                    ask
+                }
             } else if total > 0 {
                 Spacer()
                 LobaView(mood: score * 2 >= total ? .cheer : .happy, size: 150)
@@ -516,6 +563,7 @@ private struct MapQuiz: View {
                 Button(L("Retour à la carte", "Back to the map")) { go(.hub) }.buttonStyle(.chunky(.outline)).padding(.bottom, 12)
             }
         }
+        .readable(queue.isEmpty ? 560 : 1240)
         .padding(.horizontal, 14)
         .onAppear {
             guard total == 0 else { return }
@@ -556,58 +604,28 @@ private struct MapAtlas: View {
     @State private var id: String?
     private let drc = DRC.shared
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                MapCanvas(labels: id.map { [$0] } ?? [], tone: { $0 == id ? .right : .placed }, onTap: { tapped in
+        let map = MapCanvas(labels: id.map { [$0] } ?? [], tone: { $0 == id ? .right : .placed }, onTap: { tapped in
                     guard let tapped else { return }
                     Sfx.play(.tile, drc.ids.firstIndex(of: tapped) ?? 0); Haptic.tap()
                     withAnimation(.spring(duration: 0.3)) { id = tapped }
                 })
+        if Tablet.shared.wide {
+            MapSplit { map; MapCredits() } side: { ScrollView { VStack(alignment: .leading, spacing: 12) { facts }.padding(.bottom, 20) } }
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) { map; facts; MapCredits() }.padding(.horizontal, 14).padding(.bottom, 20)
+            }
+        }
+    }
+
+    @ViewBuilder private var facts: some View {
                 if let id { FactCard(p: drc.province(id), full: true).id(id) } else {
                     HStack(spacing: 4) { LobaView(mood: .think, size: 84); Bubble { Text(L("Touche une province.", "Tap a province.")).font(.text(15, .bold)).foregroundStyle(Color.ink2) } }
                 }
                 Flow(spacing: 6) {
                     ForEach(drc.regions) { r in Text(r.name(store.state.ui)).font(.text(13, .heavy)).foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 4).background(Capsule().fill(r.tint)) }
                 }
-                MapCredits()
-            }
-            .padding(.horizontal, 14).padding(.bottom, 20)
-        }
     }
 }
 
-private struct MapBook: View {
-    @Environment(AppStore.self) private var store
-    @State private var tab = 0
-    var body: some View {
-        let ui = store.state.ui, drc = DRC.shared
-        VStack(spacing: 12) {
-            Picker("", selection: $tab) {
-                Text(L("Histoire", "History")).tag(0)
-                Text(L("Cultures", "Cultures")).tag(1)
-                Text(L("En chiffres", "In numbers")).tag(2)
-            }
-            .pickerStyle(.segmented).padding(.horizontal, 16)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(tab == 0 ? drc.history : tab == 1 ? drc.culture : drc.figures) { card in
-                        VStack(alignment: .leading, spacing: 6) {
-                            if let year = card.year {
-                                Text(year).font(.display(14)).foregroundStyle(Color(hex: "3b2a00")).padding(.horizontal, 10).padding(.vertical, 4).background(Capsule().fill(Color.sun))
-                            }
-                            HStack(alignment: .top, spacing: 10) {
-                                if let emoji = card.emoji { Text(emoji).font(.system(size: 30)) }
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(card.title(ui)).font(.display(19)).foregroundStyle(Color.ink)
-                                    Text(card.text(ui)).font(tab == 2 ? .display(18) : .text(15)).foregroundStyle(tab == 2 ? Color.skyShade : .ink2).fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                        }
-                        .padding(14).frame(maxWidth: .infinity, alignment: .leading).card()
-                    }
-                }
-                .padding(.horizontal, 16).padding(.bottom, 20)
-            }
-        }
-    }
-}
+private struct MapBook: View { var body: some View { CongoMagazine() } }

@@ -66,24 +66,28 @@ struct PhrasebookView: View {
                             term = ""
                             translation = ""
                         }.buttonStyle(.chunky(.green)).disabled(clean(term).isEmpty || clean(translation).isEmpty || contains(clean(term), clean(translation)))
-                    }
+                    }.frame(maxWidth: 640)
                 } else {
                     if library.isEmpty {
                         Text(L("Aucune carte de ce type dans tes leçons débloquées. Tu peux en écrire une.", "Your unlocked lessons have no cards of this kind yet. Write one of your own.")).font(.text(16))
                     }
-                    ForEach(library, id: \.self) { card in
-                        let saved = contains(card[0], card[1])
-                        Button { add(card[0], card[1]) } label: {
-                            HStack {
-                                cardText(card[0], card[1])
-                                Spacer()
-                                Image(systemName: saved ? "checkmark.circle.fill" : "plus.circle.fill")
-                                    .font(.title2).foregroundStyle(saved ? Color.leaf : Color.sky)
-                            }.padding(14).card()
-                        }.buttonStyle(.plain).disabled(saved)
+                    // One column on a phone, two or three on a tablet.
+                    LazyVGrid(columns: columns, spacing: 12) {
+                        ForEach(library, id: \.self) { card in
+                            let saved = contains(card[0], card[1])
+                            Button { add(card[0], card[1]) } label: {
+                                HStack {
+                                    cardText(card[0], card[1])
+                                    Spacer()
+                                    Image(systemName: saved ? "checkmark.circle.fill" : "plus.circle.fill")
+                                        .font(.title2).foregroundStyle(saved ? Color.leaf : Color.sky)
+                                }.padding(14).card()
+                            }.buttonStyle(.plain).disabled(saved)
+                        }
                     }
                 }
                 Text(L("Mon jeu", "My deck") + " · " + String(entries.count)).font(.display(24))
+                LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(entries) { entry in
                     HStack {
                         if entry.sentence && !revealed.contains(entry.id) {
@@ -97,11 +101,14 @@ struct PhrasebookView: View {
                         }.accessibilityLabel(L("Retirer", "Remove") + " " + entry.term)
                     }.padding(14).card()
                 }
-            }.padding(20)
+                }
+            }.padding(20).readable(1040)
         }.scrollDismissesKeyboard(.interactively)
         .foregroundStyle(Color.ink).background(Color.skyTint.ignoresSafeArea())
         .onAppear { entries = Notebook.read(key) }
     }
+
+    private let columns = [GridItem(.adaptive(minimum: 300), spacing: 12, alignment: .top)]
 
     private var library: [[String]] {
         var seen = Set<[String]>()
