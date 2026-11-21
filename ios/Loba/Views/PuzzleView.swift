@@ -67,17 +67,33 @@ struct PuzzleHub: View {
                 .padding(20)
             }
         }
+        .readable(720)
         .background(Color.white)
         .fullScreenCover(item: $playing, onDismiss: { scores = PuzzleScores.all }) { unit in
-            PuzzleGame(unit: unit) { next in
+            PuzzleSession(unit: unit) {
                 scores = PuzzleScores.all
                 playing = nil
-                if let next { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { playing = next } }
             }
         }
         #if DEBUG
         .onAppear { if autostart, playing == nil { playing = units.first } }
         #endif
+    }
+}
+
+/// Keep the cover open between puzzles; a fixed dismissal delay can lose the next presentation.
+private struct PuzzleSession: View {
+    @State var unit: Unit
+    let leave: () -> Void
+
+    var body: some View {
+        PuzzleGame(unit: unit) { next in
+            Voice.stop()
+            if let next { unit = next }
+            else { leave() }
+        }
+        // A new unit needs a fresh board, score and completion state.
+        .id(unit.id)
     }
 }
 
@@ -89,6 +105,7 @@ struct PuzzleGame: View {
     let leave: (Unit?) -> Void
     @Environment(AppStore.self) private var store
     @State private var puzzle: Puzzle?
+    @State private var checkpointKey = ""
     @State private var found: [String] = []
     @State private var hinted: Set<String> = []
     @State private var start: Puzzle.Cell?
@@ -108,7 +125,8 @@ struct PuzzleGame: View {
                 if finished, let reward {
                     PuzzleDone(puzzle: puzzle, stars: Puzzle.stars(hints: hinted.count), reward: reward, next: next, leave: leave).transition(.opacity)
                 } else {
-                    board(puzzle)
+                    // The grid is square: on a tablet it must leave room below for the clues and Loba.
+                    board(puzzle).readable(Tablet.shared.size.height > 0 ? min(680, Tablet.shared.size.height * 0.58) : 680)
                 }
             } else {
                 VStack(spacing: 16) {
@@ -121,6 +139,7 @@ struct PuzzleGame: View {
         }
         .background(Color.white.ignoresSafeArea())
         .onAppear(perform: deal)
+        .onDisappear { Voice.stop() }
     }
 
     private var next: Unit? {
@@ -131,8 +150,15 @@ struct PuzzleGame: View {
 
     private func deal() {
         guard puzzle == nil else { return }
-        var rng = SystemRandomNumberGenerator()
-        puzzle = Puzzle.make(unit: unit, of: store.units, using: &rng)
+        checkpointKey = PlayCheckpoint.key(owner: store.learner?.email, language: unit.language, activity: "puzzle:\(unit.id)")
+        if let saved = PlayCheckpoint.load(PuzzleCheckpoint.self, key: checkpointKey), let restored = saved.restore(unit: unit) {
+            puzzle = restored; found = saved.found; hinted = saved.hinted
+            last = restored.entries.first { $0.id == found.last }
+        } else {
+            var rng = SystemRandomNumberGenerator()
+            puzzle = Puzzle.make(unit: unit, of: store.units, using: &rng)
+        }
+        saveDraft()
         Sfx.play(.whoosh)
         withAnimation(.spring(duration: 0.5, bounce: 0.4).delay(0.1)) { dealt = true }
         #if DEBUG
@@ -327,17 +353,24 @@ struct PuzzleGame: View {
         Voice.say(entry.word)
         // A word found without help counts as known; one found with a hint is still new.
         if !hinted.contains(entry.id) { store.recordWord(entry.word.term, correct: true) }
-        if found.count == puzzle.entries.count { finish(puzzle) }
+        if found.count == puzzle.entries.count { finish(puzzle) } else { saveDraft() }
     }
 
     /// Tapping a clue shows where its word begins. It costs a star, not hearts.
     private func help(_ entry: Puzzle.Entry, in puzzle: Puzzle) {
         hinted.insert(entry.id)
+        saveDraft()
         Sfx.play(.pop); Haptic.thud()
         withAnimation(.spring(duration: 0.3, bounce: 0.6)) { hint = entry.cells.first }
     }
 
+    private func saveDraft() {
+        guard let puzzle, !checkpointKey.isEmpty, found.count < puzzle.entries.count else { return }
+        PlayCheckpoint.save(PuzzleCheckpoint(puzzle: puzzle, found: found, hinted: hinted), key: checkpointKey)
+    }
+
     private func finish(_ puzzle: Puzzle) {
+        PlayCheckpoint.remove(checkpointKey)
         let stars = Puzzle.stars(hints: hinted.count)
         PuzzleScores.record(unit.id, stars: stars)
         reward = store.complete(Rules.SessionResult(kind: .practice, unitId: nil, lessonIndex: nil, mistakes: hinted.count, bestCombo: puzzle.entries.count - hinted.count))
@@ -429,6 +462,7 @@ private struct PuzzleDone: View {
                 }
                 .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 8)
             }
+            .readable(640)
             Confetti()
         }
         .background(Color.white)

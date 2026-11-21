@@ -50,8 +50,8 @@ enum Grading {
 
 // MARK: - Exercises (learn/src/game/exercises.ts)
 
-struct Exercise: Identifiable {
-    enum Kind {
+struct Exercise: Identifiable, Codable {
+    enum Kind: Codable {
         case meaning(Word, options: [Word], isNew: Bool)
         case term(Word, options: [Word])
         case listen(Word, options: [Word])
@@ -164,8 +164,8 @@ enum LessonBuilder {
 
 // MARK: - Session (learn/src/game/session.ts)
 
-struct LessonSession {
-    enum Status { case answering, correct, typo, wrong }
+struct LessonSession: Codable {
+    enum Status: String, Codable { case answering, correct, typo, wrong }
     var queue: [Exercise]
     var index = 0
     let total: Int

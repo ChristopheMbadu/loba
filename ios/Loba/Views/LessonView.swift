@@ -7,20 +7,17 @@ enum LessonMode {
     var isLesson: Bool { if case .lesson = self { true } else { false } }
 }
 
-/// What the learner has entered for the exercise on screen.
-private enum Answer: Equatable {
-    case choice(Word)
-    case tiles([String])
-    case text(String)
-    case matched
-}
+private typealias Answer = LessonAnswer
 
 struct LessonView: View {
     let mode: LessonMode
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var session = LessonSession([])
-    @State private var answer: Answer?
+    @State private var draft = LessonDraft()
+    @State private var checkpointKey = ""
+    @State private var started = false
+    private var answer: Answer? { get { draft.answer } nonmutating set { draft.answer = newValue } }
     @State private var reward: Rules.Reward?
     @State private var confirmQuit = false
     @State private var outOfHearts = false
@@ -40,7 +37,7 @@ struct LessonView: View {
                 VStack(spacing: 0) {
                     header
                     ScrollView {
-                        ExerciseView(exercise: exercise, answer: $answer, locked: session.status != .answering) { check() }
+                        ExerciseView(exercise: exercise, draft: $draft, locked: session.status != .answering) { check() }
                             .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24)
                             .id(exercise.id)
                             .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
@@ -48,6 +45,7 @@ struct LessonView: View {
                     .scrollDismissesKeyboard(.interactively)
                     footer(exercise)
                 }
+                .readable(700)
                 .offset(x: shake ? -8 : 0)
             }
         }
@@ -55,6 +53,7 @@ struct LessonView: View {
         .overlay(alignment: .bottom) { Burst(trigger: sparks).frame(height: 420).padding(.bottom, 60) }
         .onAppear(perform: begin)
         .onDisappear { Voice.stop() }
+        .onChange(of: draft) { saveDraft() }
         #if DEBUG
         .task {
             // `-autoplay` answers every exercise correctly (and `-autoplay wrong` misses the second one), for screenshots.
@@ -77,10 +76,10 @@ struct LessonView: View {
             }
         }
         #endif
-        .confirmationDialog(L("Attends, ne pars pas !", "Wait, don’t go!"), isPresented: $confirmQuit, titleVisibility: .visible) {
-            Button(L("Quitter la leçon", "Leave the lesson"), role: .destructive) { dismiss() }
+        .confirmationDialog(L("Faire une pause ?", "Pause your lesson?"), isPresented: $confirmQuit, titleVisibility: .visible) {
+            Button(L("Enregistrer et quitter", "Save and leave")) { saveDraft(); dismiss() }
             Button(L("Continuer à apprendre", "Keep learning"), role: .cancel) {}
-        } message: { Text(L("Ta progression dans cette leçon sera perdue.", "Your progress in this lesson will be lost.")) }
+        } message: { Text(L("Reviens à cette leçon pour reprendre au même endroit sur cet appareil.", "Open this lesson again to continue where you left off on this device.")) }
         .alert(L("Plus de cœurs", "Out of hearts"), isPresented: $outOfHearts) {
             if Rules.canBuy(store.state, .refill, Game.now()) {
                 Button(L("Recharger (50 gemmes)", "Refill (50 gems)")) { store.buy(.refill); Sfx.play(.heart); advance() }
@@ -162,7 +161,24 @@ struct LessonView: View {
         }
     }
 
+    private func saveDraft() {
+        guard started, !checkpointKey.isEmpty, reward == nil, !session.finished else { return }
+        PlayCheckpoint.save(LessonCheckpoint(session: session, draft: draft), key: checkpointKey)
+    }
+
     private func begin() {
+        guard !started else { return }
+        started = true
+        let activity: String
+        switch mode {
+        case .lesson(let unit, let index): activity = "lesson:\(unit.id):\(index)"
+        case .practice(let kind): activity = kind == .listen ? "practice:listen" : "practice:review"
+        }
+        checkpointKey = PlayCheckpoint.key(owner: store.learner?.email, language: store.state.lang, activity: activity)
+        if let saved = PlayCheckpoint.load(LessonCheckpoint.self, key: checkpointKey), saved.valid {
+            session = saved.session; draft = saved.draft
+            return
+        }
         let s = store.state, units = store.units, pool = Rules.unlockedWords(s, units)
         let seen = Set(s.words.keys.filter { $0.hasPrefix("\(s.lang):") }.map { String($0.dropFirst(s.lang.count + 1)) })
         switch mode {
@@ -174,10 +190,11 @@ struct LessonView: View {
             if words.count < 4 { words = pool.filter { seen.contains($0.term) }.shuffled() }
             session = LessonSession(LessonBuilder.practice(kind == .listen ? pool.shuffled() : words, pool: pool, mode: kind, canListen: s.voice))
         }
-        if session.queue.isEmpty { dismiss() }
+        if session.queue.isEmpty { dismiss() } else { saveDraft() }
     }
 
     private func check() {
+        defer { saveDraft() }
         guard session.status == .answering, let e = session.current, let answer else { return }
         let grade: Grade
         switch (e.kind, answer) {
@@ -202,10 +219,13 @@ struct LessonView: View {
     }
 
     private func advance() {
+        guard reward == nil, !session.finished, session.status != .answering else { return }
+        Voice.stop()
         if mode.isLesson && store.state.hearts == 0 && session.status == .wrong { outOfHearts = true; return }
-        answer = nil
+        draft = LessonDraft()
         withAnimation(.spring(duration: 0.35)) { session.next() }
-        guard session.finished else { Sfx.play(.whoosh); return }
+        guard session.finished else { saveDraft(); Sfx.play(.whoosh); return }
+        PlayCheckpoint.remove(checkpointKey)
         var result = Rules.SessionResult(kind: mode.isLesson ? .lesson : .practice, mistakes: session.mistakes, bestCombo: session.bestCombo)
         if case .lesson(let unit, let index) = mode { result.unitId = unit.id; result.lessonIndex = index }
         let earned = store.complete(result)
@@ -218,7 +238,8 @@ struct LessonView: View {
 
 private struct ExerciseView: View {
     let exercise: Exercise
-    @Binding var answer: Answer?
+    @Binding var draft: LessonDraft
+    private var answer: Answer? { get { draft.answer } nonmutating set { draft.answer = newValue } }
     let locked: Bool
     let submit: () -> Void
     @Environment(AppStore.self) private var store
@@ -250,15 +271,15 @@ private struct ExerciseView: View {
                 choices(options, answer: w) { $0.term }
             case .match(let pairs):
                 title(L("Relie les paires", "Match the pairs"))
-                MatchBoard(pairs: pairs) { answer = .matched; submit() }
+                MatchBoard(pairs: pairs, matched: $draft.matched, meaningOrder: $draft.meaningOrder, locked: locked) { answer = .matched; submit() }
             case .build(let s, let tiles):
                 title(L("Traduis cette phrase", "Translate this sentence"))
                 prompt(s.prompt(ui), word: Word(term: s.answer, fr: s.fr, en: s.en, audio: s.audio))
-                TileBoard(tiles: tiles, locked: locked) { answer = .tiles($0) }
+                TileBoard(tiles: tiles, locked: locked, initial: { if case .tiles(let tiles) = answer { return tiles }; return [] }()) { answer = .tiles($0) }
             case .type(let w):
                 title(L("Écris en \(store.language?.name(ui) ?? "")", "Type it in \(store.language?.name(ui) ?? "")"))
                 prompt(w.meaning(ui), word: nil)
-                TypeField(locked: locked, submit: submit) { answer = .text($0) }
+                TypeField(locked: locked, initial: { if case .text(let text) = answer { return text }; return "" }(), submit: submit) { answer = .text($0) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -307,49 +328,81 @@ private struct ExerciseView: View {
 
 private struct MatchBoard: View {
     let pairs: [Word]
+    @Binding var matched: Set<Int>
+    @Binding var meaningOrder: [Int]
+    let locked: Bool
     let done: () -> Void
     @Environment(AppStore.self) private var store
-    @State private var meanings: [Word] = []
-    @State private var left: Word?
-    @State private var right: Word?
-    @State private var matched: Set<Word> = []
-    @State private var wrong = false
+    @State private var selected: Int?
+    @State private var wrong: Int?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            column(pairs, selected: left) { $0.term } tap: { left = $0; Voice.say($0); resolve() }
-            column(meanings, selected: right) { $0.meaning(store.state.ui) } tap: { right = $0; resolve() }
-        }
-        .onAppear { meanings = pairs.shuffled() }
-    }
-
-    private func column(_ words: [Word], selected: Word?, label: @escaping (Word) -> String, tap: @escaping (Word) -> Void) -> some View {
-        VStack(spacing: 10) {
-            ForEach(words, id: \.self) { w in
-                let isMatched = matched.contains(w), picked = selected == w
-                Button { Sfx.play(.tile, words.firstIndex(of: w) ?? 0); Haptic.tap(); tap(w) } label: {
-                    Text(label(w)).font(.text(16, .bold)).foregroundStyle(isMatched ? Color.muted : .ink).multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity, minHeight: 34).padding(.horizontal, 8).padding(.vertical, 12)
-                        .card(selected: picked || isMatched, tint: isMatched ? .leaf : wrong && picked ? .coral : .sky)
-                }
-                .buttonStyle(.plain).disabled(isMatched).opacity(isMatched ? 0.55 : 1)
+        VStack(alignment: .leading, spacing: 14) {
+            Text(L("Touche un mot à gauche, puis son sens à droite.", "Tap a word on the left, then its meaning on the right."))
+                .font(.text(16, .bold)).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Label("\(matched.count) / \(pairs.count) \(L("paires", "pairs"))", systemImage: "checkmark.circle.fill")
+                    .font(.text(15, .heavy)).foregroundStyle(Color.leafShade)
+                Spacer()
+            }
+            Text(instruction).font(.text(15, .bold)).foregroundStyle(wrong == nil ? Color.skyShade : .coralShade)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(12).background(RoundedRectangle(cornerRadius: 12).fill(wrong == nil ? Color.skyTint : .coralTint))
+                .accessibilityAddTraits(.updatesFrequently)
+            HStack(alignment: .top, spacing: 12) {
+                column(Array(pairs.indices), left: true, title: "1. \(store.language?.name(store.state.ui) ?? L("Mot", "Word"))")
+                column(meaningOrder, left: false, title: "2. \(store.state.ui == .en ? "English" : "Français")")
             }
         }
-        .frame(maxWidth: .infinity)
+        .onAppear {
+            if meaningOrder.isEmpty { meaningOrder = pairs.indices.shuffled() }
+            if !locked && matched.count == pairs.count { done() }
+        }
     }
 
-    private func resolve() {
-        guard let l = left, let r = right else { return }
-        if l == r {
-            matched.insert(l)
-            left = nil; right = nil
-            Sfx.play(.pop); Haptic.success()
-            if matched.count == pairs.count { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { done() } }
-        } else {
-            wrong = true
-            Haptic.error()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { wrong = false; left = nil; right = nil }
+    private var instruction: String {
+        if matched.count == pairs.count { return L("Toutes les paires sont trouvées ! Touche Continuer.", "All pairs matched! Tap Continue.") }
+        if let selected {
+            if wrong != nil { return L("Pas cette paire. Essaie un autre sens pour « \(pairs[selected].term) ».", "Not a match. Try another meaning for “\(pairs[selected].term)”.") }
+            return L("Quel est le sens de « \(pairs[selected].term) » ?", "What does “\(pairs[selected].term)” mean?")
         }
+        return L("Commence par choisir un mot à gauche.", "Start by choosing a word on the left.")
+    }
+
+    private func column(_ indices: [Int], left: Bool, title: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.text(14, .heavy)).foregroundStyle(Color.ink2)
+            ForEach(indices, id: \.self) { i in
+                let complete = matched.contains(i), picked = left && selected == i, incorrect = !left && wrong == i
+                Button {
+                    guard !locked, !complete else { return }
+                    if left {
+                        selected = selected == i ? nil : i; wrong = nil
+                        Voice.say(pairs[i]); Haptic.tap()
+                    } else if let selected {
+                        if selected == i {
+                            matched.insert(i); self.selected = nil; wrong = nil
+                            Sfx.play(.pop); Haptic.success()
+                            if matched.count == pairs.count { done() }
+                        } else { wrong = i; Haptic.error() }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: complete ? "checkmark.circle.fill" : picked ? "largecircle.fill.circle" : incorrect ? "xmark.circle" : "circle")
+                            .foregroundStyle(complete ? Color.leafShade : incorrect ? .coralShade : .sky)
+                        Text(left ? pairs[i].term : pairs[i].meaning(store.state.ui))
+                            .font(.text(17, .bold)).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(minHeight: 44).padding(10)
+                    .card(selected: picked || complete || incorrect, tint: complete ? .leaf : incorrect ? .coral : .sky)
+                }
+                .buttonStyle(.plain).disabled(locked || complete || (!left && selected == nil))
+                .opacity(complete ? 0.7 : 1)
+                .accessibilityValue(complete ? L("Trouvée", "Matched") : picked ? L("Sélectionné", "Selected") : "")
+                .accessibilityHint(left ? L("Puis touche son sens dans la colonne de droite.", "Then tap its meaning in the right column.") : "")
+            }
+        }.frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 
@@ -358,7 +411,13 @@ private struct TileBoard: View {
     let locked: Bool
     let changed: ([String]) -> Void
     /// Indexes into `tiles`, in the order the learner placed them.
-    @State private var placed: [Int] = []
+    @State private var placed: [Int]
+    init(tiles: [String], locked: Bool, initial: [String], changed: @escaping ([String]) -> Void) {
+        self.tiles = tiles; self.locked = locked; self.changed = changed
+        var used: [Int] = []
+        for word in initial { if let i = tiles.indices.first(where: { tiles[$0] == word && !used.contains($0) }) { used.append(i) } }
+        _placed = State(initialValue: used)
+    }
     @Namespace private var space
 
     var body: some View {
@@ -402,7 +461,11 @@ private struct TypeField: View {
     let locked: Bool
     let submit: () -> Void
     let changed: (String) -> Void
-    @State private var text = ""
+    @State private var text: String
+    init(locked: Bool, initial: String, submit: @escaping () -> Void, changed: @escaping (String) -> Void) {
+        self.locked = locked; self.submit = submit; self.changed = changed
+        _text = State(initialValue: initial)
+    }
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -490,6 +553,7 @@ private struct CompleteView: View {
                 Spacer()
                 Button(L("Continuer", "Continue"), action: done).buttonStyle(.chunky(.green)).padding(20)
             }
+            .readable(560)
             Confetti()
         }
         .background(Color.white)

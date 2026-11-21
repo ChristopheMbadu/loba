@@ -5,7 +5,7 @@ let lessonsPerUnit = 4
 
 enum UiLang: String { case fr, en }
 
-struct Word: Hashable {
+struct Word: Hashable, Codable {
     let term: String
     let fr: String
     let en: String
@@ -21,7 +21,7 @@ struct Word: Hashable {
     func meaning(_ ui: UiLang) -> String { ui == .en && !en.isEmpty ? en : fr }
 }
 
-struct Sentence: Hashable {
+struct Sentence: Hashable, Codable {
     let fr: String
     let en: String
     let answer: String
