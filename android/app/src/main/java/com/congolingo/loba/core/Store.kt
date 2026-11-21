@@ -161,6 +161,7 @@ object AppStore {
         val ui = state.ui
         update { GameState(ui = ui) }
         PuzzleScores.clear()
+        PlayCheckpoint.clear()
         MapProgress.clear()
     }
 

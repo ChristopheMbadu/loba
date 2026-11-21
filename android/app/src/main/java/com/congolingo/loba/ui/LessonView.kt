@@ -59,6 +59,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,7 +89,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.zIndex
+import com.congolingo.loba.core.PlayCheckpoint
+import com.congolingo.loba.core.LessonCheckpoint
+import com.congolingo.loba.core.LessonDraft
+import com.congolingo.loba.core.LessonAnswer
 import com.congolingo.loba.core.AppStore
 import com.congolingo.loba.core.Exercise
 import com.congolingo.loba.core.ExerciseKind
@@ -120,13 +129,6 @@ sealed class LessonMode {
 }
 
 /** What the learner has entered for the exercise on screen. */
-private sealed class Answer {
-    data class Choice(val word: Word) : Answer()
-    data class Tiles(val tiles: List<String>) : Answer()
-    data class Text(val text: String) : Answer()
-    data object Matched : Answer()
-}
-
 /** SwiftUI's `.spring(duration:bounce:)`. */
 private fun <T> bouncy(duration: Double, bounce: Double = 0.0): SpringSpec<T> {
     val w = 2 * PI / duration
@@ -152,8 +154,17 @@ private fun begin(mode: LessonMode): List<Exercise> {
 
 @Composable
 fun LessonView(mode: LessonMode, onClose: () -> Unit) {
-    var session by remember { mutableStateOf(LessonSession(begin(mode))) }
-    var answer by remember { mutableStateOf<Answer?>(null) }
+    val checkpointKey = remember(mode) {
+        val activity = when (mode) {
+            is LessonMode.Lesson -> "lesson:${mode.unit.id}:${mode.index}"
+            is LessonMode.Practice -> "practice:${mode.mode.name.lowercase()}"
+        }
+        PlayCheckpoint.key(AppStore.learner?.email, AppStore.state.lang, activity)
+    }
+    val restored = remember(checkpointKey) { LessonCheckpoint.from(PlayCheckpoint.load(checkpointKey)) }
+    var session by remember(checkpointKey) { mutableStateOf(restored?.session ?: LessonSession(begin(mode))) }
+    var draft by remember(checkpointKey) { mutableStateOf(restored?.draft ?: LessonDraft()) }
+    var answer by remember(checkpointKey) { mutableStateOf(restored?.draft?.answer) }
     var reward by remember { mutableStateOf<Rules.Reward?>(null) }
     var confirmQuit by remember { mutableStateOf(false) }
     var outOfHearts by remember { mutableStateOf(false) }
@@ -161,18 +172,22 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
+    fun saveDraft() {
+        if (reward == null && !session.finished) PlayCheckpoint.save(checkpointKey, LessonCheckpoint(session, draft.copy(answer = answer)).json)
+    }
+
     fun check() {
         val e = session.current
         val a = answer
         if (session.status != SessionStatus.ANSWERING || e == null || a == null) return
         val k = e.kind
         val grade = when {
-            k is ExerciseKind.Meaning && a is Answer.Choice -> if (a.word == k.word) Grade.CORRECT else Grade.WRONG
-            k is ExerciseKind.Term && a is Answer.Choice -> if (a.word == k.word) Grade.CORRECT else Grade.WRONG
-            k is ExerciseKind.Listen && a is Answer.Choice -> if (a.word == k.word) Grade.CORRECT else Grade.WRONG
-            k is ExerciseKind.Build && a is Answer.Tiles -> Grading.tiles(a.tiles, k.sentence.answer)
-            k is ExerciseKind.Type && a is Answer.Text -> Grading.typed(a.text, k.word.term)
-            k is ExerciseKind.Match && a is Answer.Matched -> Grade.CORRECT
+            k is ExerciseKind.Meaning && a is LessonAnswer.Choice -> if (a.word == k.word) Grade.CORRECT else Grade.WRONG
+            k is ExerciseKind.Term && a is LessonAnswer.Choice -> if (a.word == k.word) Grade.CORRECT else Grade.WRONG
+            k is ExerciseKind.Listen && a is LessonAnswer.Choice -> if (a.word == k.word) Grade.CORRECT else Grade.WRONG
+            k is ExerciseKind.Build && a is LessonAnswer.Tiles -> Grading.tiles(a.tiles, k.sentence.answer)
+            k is ExerciseKind.Type && a is LessonAnswer.Text -> Grading.typed(a.text, k.word.term)
+            k is ExerciseKind.Match && a is LessonAnswer.Matched -> Grade.CORRECT
             else -> return
         }
         session = session.grade(grade)
@@ -191,13 +206,18 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
             sparks += 1
             if (k !is ExerciseKind.Listen) e.word?.let { Voice.say(it, automatic = true) }
         }
+        saveDraft()
     }
 
     fun advance() {
+        if (reward != null || session.finished || session.status == SessionStatus.ANSWERING) return
+        Voice.stop()
         if (mode.isLesson && AppStore.state.hearts == 0 && session.status == SessionStatus.WRONG) { outOfHearts = true; return }
         answer = null
+        draft = LessonDraft()
         session = session.next()
-        if (!session.finished) { Sfx.play(Sfx.Cue.WHOOSH); return }
+        if (!session.finished) { saveDraft(); Sfx.play(Sfx.Cue.WHOOSH); return }
+        PlayCheckpoint.remove(checkpointKey)
         val lesson = mode as? LessonMode.Lesson
         val result = Rules.SessionResult(
             kind = if (mode.isLesson) Rules.SessionKind.LESSON else Rules.SessionKind.PRACTICE,
@@ -214,7 +234,8 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
         Reminder.afterLesson()
     }
 
-    LaunchedEffect(Unit) { if (session.queue.isEmpty()) onClose() }
+    LaunchedEffect(Unit) { if (session.queue.isEmpty()) onClose() else saveDraft() }
+    DisposableEffect(Unit) { onDispose { Voice.stop() } }
 
     // `autoplay` answers every exercise correctly (and `autoplay wrong` misses the second one), for screenshots.
     LaunchedEffect(Unit) {
@@ -224,14 +245,14 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
             val e = session.current ?: break
             delay(1100)
             n += 1
-            fun pick(w: Word, o: List<Word>): Answer = Answer.Choice(if (style == "wrong" && n == 2) o.firstOrNull { it != w } ?: w else w)
+            fun pick(w: Word, o: List<Word>): LessonAnswer = LessonAnswer.Choice(if (style == "wrong" && n == 2) o.firstOrNull { it != w } ?: w else w)
             answer = when (val k = e.kind) {
                 is ExerciseKind.Meaning -> pick(k.word, k.options)
                 is ExerciseKind.Term -> pick(k.word, k.options)
                 is ExerciseKind.Listen -> pick(k.word, k.options)
-                is ExerciseKind.Build -> Answer.Tiles(Grading.toTiles(k.sentence.answer))
-                is ExerciseKind.Type -> Answer.Text(k.word.term)
-                is ExerciseKind.Match -> Answer.Matched
+                is ExerciseKind.Build -> LessonAnswer.Tiles(Grading.toTiles(k.sentence.answer))
+                is ExerciseKind.Type -> LessonAnswer.Text(k.word.term)
+                is ExerciseKind.Match -> LessonAnswer.Matched
             }
             if (style == "hold") return@LaunchedEffect
             delay(500)
@@ -263,7 +284,9 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
                         val live = session.current?.id == shown.id
                         ExerciseView(
                             exercise = shown, answer = if (live) answer else null,
-                            onAnswer = { if (session.current?.id == shown.id) answer = it },
+                            onAnswer = { if (session.current?.id == shown.id) { answer = it; saveDraft() } },
+                            draft = if (live) draft else LessonDraft(),
+                            onMatch = { matched, order -> if (session.current?.id == shown.id) { draft = draft.copy(matched = matched, meaningOrder = order); saveDraft() } },
                             locked = !live || session.status != SessionStatus.ANSWERING,
                             submit = { check() },
                         )
@@ -288,13 +311,13 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmQuit = false },
             containerColor = Color.White,
-            title = { Text(L("Attends, ne pars pas !", "Wait, don’t go!"), style = displayFont(21), color = Ink) },
-            text = { Text(L("Ta progression dans cette leçon sera perdue.", "Your progress in this lesson will be lost."), style = textFont(16), color = Ink2) },
+            title = { Text(L("Faire une pause ?", "Pause your lesson?"), style = displayFont(21), color = Ink) },
+            text = { Text(L("Reviens à cette leçon pour reprendre au même endroit sur cet appareil.", "Open this lesson again to continue where you left off on this device."), style = textFont(16), color = Ink2) },
             confirmButton = {
                 TextButton(onClick = { confirmQuit = false }) { Text(L("Continuer à apprendre", "Keep learning"), style = textFont(16, W.HEAVY), color = Sky) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmQuit = false; onClose() }) { Text(L("Quitter la leçon", "Leave the lesson"), style = textFont(16, W.HEAVY), color = Coral) }
+                TextButton(onClick = { confirmQuit = false; saveDraft(); onClose() }) { Text(L("Enregistrer et quitter", "Save and leave"), style = textFont(16, W.HEAVY), color = Sky) }
             },
         )
     }
@@ -357,15 +380,15 @@ private fun Header(session: LessonSession, hearts: Boolean, close: () -> Unit) {
 }
 
 @Composable
-private fun Footer(session: LessonSession, exercise: Exercise, answer: Answer?, onCheck: () -> Unit, onContinue: () -> Unit) {
+private fun Footer(session: LessonSession, exercise: Exercise, answer: LessonAnswer?, onCheck: () -> Unit, onContinue: () -> Unit) {
     val status = session.status
     val answering = status == SessionStatus.ANSWERING
     val wrong = status == SessionStatus.WRONG
     val background by animateColorAsState(if (answering) Color.White else if (wrong) CoralTint else LeafTint, bouncy(0.3), label = "footer")
     val ready = when (answer) {
-        is Answer.Choice, Answer.Matched -> true
-        is Answer.Tiles -> answer.tiles.isNotEmpty()
-        is Answer.Text -> answer.text.isNotBlank()
+        is LessonAnswer.Choice, LessonAnswer.Matched -> true
+        is LessonAnswer.Tiles -> answer.tiles.isNotEmpty()
+        is LessonAnswer.Text -> answer.text.isNotBlank()
         null -> false
     }
     // The colour runs under the navigation bar; the buttons stay above it and above the keyboard.
@@ -418,7 +441,7 @@ private fun solution(e: Exercise): String? = when (val k = e.kind) {
 // MARK: - Exercises
 
 @Composable
-private fun ExerciseView(exercise: Exercise, answer: Answer?, onAnswer: (Answer) -> Unit, locked: Boolean, submit: () -> Unit) {
+private fun ExerciseView(exercise: Exercise, answer: LessonAnswer?, onAnswer: (LessonAnswer) -> Unit, draft: LessonDraft, onMatch: (Set<Int>, List<Int>) -> Unit, locked: Boolean, submit: () -> Unit) {
     val ui = AppStore.state.ui
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         if (exercise.retry) Tag(Icons.Rounded.Refresh, L("Erreur précédente", "Previous mistake"), SunShade, 0.0)
@@ -453,18 +476,18 @@ private fun ExerciseView(exercise: Exercise, answer: Answer?, onAnswer: (Answer)
             }
             is ExerciseKind.Match -> {
                 Title(L("Relie les paires", "Match the pairs"))
-                MatchBoard(k.words) { onAnswer(Answer.Matched); submit() }
+                MatchBoard(k.words, draft, locked, onMatch) { onAnswer(LessonAnswer.Matched); submit() }
             }
             is ExerciseKind.Build -> {
                 Title(L("Traduis cette phrase", "Translate this sentence"))
                 Prompt(k.sentence.prompt(ui), Word(k.sentence.answer, k.sentence.fr, k.sentence.en, k.sentence.audio))
-                TileBoard(k.tiles, locked) { onAnswer(Answer.Tiles(it)) }
+                TileBoard(k.tiles, locked, (answer as? LessonAnswer.Tiles)?.tiles ?: emptyList()) { onAnswer(LessonAnswer.Tiles(it)) }
             }
             is ExerciseKind.Type -> {
                 val name = AppStore.language?.name(ui) ?: ""
                 Title(L("Écris en $name", "Type it in $name"))
                 Prompt(k.word.meaning(ui), null)
-                TypeField(locked, submit) { onAnswer(Answer.Text(it)) }
+                TypeField(locked, (answer as? LessonAnswer.Text)?.text ?: "", submit) { onAnswer(LessonAnswer.Text(it)) }
             }
         }
     }
@@ -496,11 +519,11 @@ private fun Prompt(text: String, word: Word?) {
 }
 
 @Composable
-private fun Choices(options: List<Word>, correct: Word, answer: Answer?, onAnswer: (Answer) -> Unit, locked: Boolean, label: (Word) -> String) {
+private fun Choices(options: List<Word>, correct: Word, answer: LessonAnswer?, onAnswer: (LessonAnswer) -> Unit, locked: Boolean, label: (Word) -> String) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         options.forEachIndexed { i, option ->
             key(option) {
-                val picked = answer == Answer.Choice(option)
+                val picked = answer == LessonAnswer.Choice(option)
                 val tint = if (!locked) Sky else if (option == correct) Leaf else if (picked) Coral else Sky
                 val scale by animateFloatAsState(if (picked) 1.02f else 1f, bouncy(0.2, 0.5), label = "pick")
                 Row(
@@ -509,7 +532,7 @@ private fun Choices(options: List<Word>, correct: Word, answer: Answer?, onAnswe
                         .card(selected = picked || (locked && option == correct), tint = tint)
                         .tappable(enabled = !locked) {
                             Sfx.play(Sfx.Cue.TILE, i); Haptic.tap()
-                            onAnswer(Answer.Choice(option))
+                            onAnswer(LessonAnswer.Choice(option))
                         }
                         .padding(horizontal = 16.dp, vertical = 15.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
@@ -525,53 +548,60 @@ private fun Choices(options: List<Word>, correct: Word, answer: Answer?, onAnswe
 }
 
 @Composable
-private fun MatchBoard(pairs: List<Word>, done: () -> Unit) {
+private fun MatchBoard(pairs: List<Word>, draft: LessonDraft, locked: Boolean, changed: (Set<Int>, List<Int>) -> Unit, done: () -> Unit) {
     val ui = AppStore.state.ui
-    val meanings = remember(pairs) { pairs.shuffled() }
-    var left by remember { mutableStateOf<Word?>(null) }
-    var right by remember { mutableStateOf<Word?>(null) }
-    var matched by remember { mutableStateOf(setOf<Word>()) }
-    var wrong by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
-    fun resolve() {
-        val l = left ?: return
-        val r = right ?: return
-        if (l == r) {
-            matched = matched + l
-            left = null; right = null
-            Sfx.play(Sfx.Cue.POP); Haptic.success()
-            if (matched.size == pairs.size) scope.launch { delay(350); done() }
-        } else {
-            wrong = true
-            Haptic.error()
-            scope.launch { delay(450); wrong = false; left = null; right = null }
-        }
+    val meanings = remember(pairs) { draft.meaningOrder.ifEmpty { pairs.indices.shuffled() } }
+    var selected by remember { mutableStateOf<Int?>(null) }
+    var wrong by remember { mutableStateOf<Int?>(null) }
+    val matched = draft.matched
+    LaunchedEffect(Unit) {
+        if (draft.meaningOrder.isEmpty()) changed(matched, meanings)
+        if (!locked && matched.size == pairs.size) done()
     }
-
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-        MatchColumn(pairs, left, matched, wrong, { it.term }) { left = it; Voice.say(it); resolve() }
-        MatchColumn(meanings, right, matched, wrong, { it.meaning(ui) }) { right = it; resolve() }
+    val instruction = when {
+        matched.size == pairs.size -> L("Toutes les paires sont trouvées ! Touche Continuer.", "All pairs matched! Tap Continue.")
+        selected != null && wrong != null -> L("Pas cette paire. Essaie un autre sens pour « ${pairs[selected!!].term} ».", "Not a match. Try another meaning for “${pairs[selected!!].term}”.")
+        selected != null -> L("Quel est le sens de « ${pairs[selected!!].term} » ?", "What does “${pairs[selected!!].term}” mean?")
+        else -> L("Commence par choisir un mot à gauche.", "Start by choosing a word on the left.")
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(L("Touche un mot à gauche, puis son sens à droite.", "Tap a word on the left, then its meaning on the right."), style = textFont(16, W.BOLD), color = Ink2)
+        Text("✓ ${matched.size} / ${pairs.size} ${L("paires", "pairs")}", style = textFont(15, W.HEAVY), color = LeafShade)
+        Text(instruction, style = textFont(15, W.BOLD), color = if (wrong == null) SkyShade else CoralShade,
+            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.background(if (wrong == null) SkyTint else CoralTint, RoundedCornerShape(12.dp)).padding(12.dp).heightIn(min = 44.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+            MatchColumn(pairs, pairs.indices.toList(), "1. ${AppStore.language?.name(ui) ?: L("Mot", "Word")}", true, selected, wrong, matched, locked) { i ->
+                selected = if (selected == i) null else i; wrong = null
+                Voice.say(pairs[i]); Haptic.tap()
+            }
+            MatchColumn(pairs, meanings, "2. ${if (ui == com.congolingo.loba.core.UiLang.EN) "English" else "Français"}", false, selected, wrong, matched, locked) { i ->
+                if (selected == i) {
+                    val next = matched + i
+                    selected = null; wrong = null
+                    changed(next, meanings)
+                    Sfx.play(Sfx.Cue.POP); Haptic.success()
+                    if (next.size == pairs.size) done()
+                } else { wrong = i; Haptic.error() }
+            }
+        }
     }
 }
 
 @Composable
-private fun RowScope.MatchColumn(words: List<Word>, selected: Word?, matched: Set<Word>, wrong: Boolean, label: (Word) -> String, tap: (Word) -> Unit) {
+private fun RowScope.MatchColumn(pairs: List<Word>, indices: List<Int>, title: String, left: Boolean, selected: Int?, wrong: Int?, matched: Set<Int>, locked: Boolean, tap: (Int) -> Unit) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        words.forEachIndexed { i, w ->
-            key(w) {
-                val isMatched = w in matched
-                val picked = selected == w
-                Box(
-                    Modifier.fillMaxWidth()
-                        .alpha(if (isMatched) 0.55f else 1f)
-                        .card(selected = picked || isMatched, tint = if (isMatched) Leaf else if (wrong && picked) Coral else Sky)
-                        .tappable(enabled = !isMatched) { Sfx.play(Sfx.Cue.TILE, i); Haptic.tap(); tap(w) }
-                        .padding(horizontal = 8.dp, vertical = 12.dp)
-                        .heightIn(min = 34.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(label(w), style = textFont(16, W.BOLD), color = if (isMatched) Muted else Ink, textAlign = TextAlign.Center)
+        Text(title, style = textFont(14, W.HEAVY), color = Ink2)
+        indices.forEach { i ->
+            key(i) {
+                val complete = i in matched
+                val picked = left && selected == i
+                val incorrect = !left && wrong == i
+                Row(Modifier.fillMaxWidth().semantics { stateDescription = if (complete) L("Trouvée", "Matched") else if (picked) L("Sélectionné", "Selected") else "" }.alpha(if (complete) 0.7f else 1f)
+                    .card(selected = picked || complete || incorrect, tint = if (complete) Leaf else if (incorrect) Coral else Sky)
+                    .tappable(enabled = !locked && !complete && (left || selected != null)) { tap(i) }
+                    .padding(10.dp).heightIn(min = 44.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (complete) "✓" else if (picked) "●" else if (incorrect) "×" else "○", style = textFont(20, W.HEAVY), color = if (complete) LeafShade else if (incorrect) CoralShade else Sky)
+                    Text(if (left) pairs[i].term else pairs[i].meaning(AppStore.state.ui), style = textFont(17, W.BOLD), color = Ink, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -580,9 +610,13 @@ private fun RowScope.MatchColumn(words: List<Word>, selected: Word?, matched: Se
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TileBoard(tiles: List<String>, locked: Boolean, changed: (List<String>) -> Unit) {
+private fun TileBoard(tiles: List<String>, locked: Boolean, initial: List<String>, changed: (List<String>) -> Unit) {
     // Indexes into `tiles`, in the order the learner placed them.
-    var placed by remember { mutableStateOf(listOf<Int>()) }
+    var placed by remember {
+        val used = mutableListOf<Int>()
+        initial.forEach { word -> tiles.indices.firstOrNull { tiles[it] == word && it !in used }?.let { used += it } }
+        mutableStateOf(used.toList())
+    }
     // Tiles pop in where they land (iOS flies them across with matchedGeometryEffect).
     var touched by remember { mutableStateOf(false) }
 
@@ -636,8 +670,8 @@ private fun Tile(text: String, locked: Boolean, pop: Boolean, onClick: () -> Uni
 }
 
 @Composable
-private fun TypeField(locked: Boolean, submit: () -> Unit, changed: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
+private fun TypeField(locked: Boolean, initial: String, submit: () -> Unit, changed: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
     val focus = remember { FocusRequester() }
     LobaTextField(
         value = text, onValueChange = { text = it; changed(it) },

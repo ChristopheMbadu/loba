@@ -90,6 +90,8 @@ import com.congolingo.loba.core.AppStore
 import com.congolingo.loba.core.Haptic
 import com.congolingo.loba.core.L
 import com.congolingo.loba.core.LessonUnit
+import com.congolingo.loba.core.PlayCheckpoint
+import com.congolingo.loba.core.PuzzleCheckpoint
 import com.congolingo.loba.core.Puzzle
 import com.congolingo.loba.core.PuzzleScores
 import com.congolingo.loba.core.Rules
@@ -141,7 +143,6 @@ private fun CloseButton(onClick: () -> Unit) {
 fun PuzzleHub(autostart: Boolean = false, onClose: () -> Unit) {
     var playing by remember { mutableStateOf<LessonUnit?>(null) }
     var scores by remember { mutableStateOf(PuzzleScores.all) }
-    val scope = rememberCoroutineScope()
     val units = AppStore.units
     val ui = AppStore.state.ui
     val open = units.indexOfFirst { scores[it.id] == null }.let { if (it < 0) units.size else it }
@@ -206,13 +207,13 @@ fun PuzzleHub(autostart: Boolean = false, onClose: () -> Unit) {
     }
 
     playing?.let { unit ->
-        key(unit.id) {
-            // Back does what the game's close button does: leave without a next puzzle.
-            FullScreenCover(onDismiss = { scores = PuzzleScores.all; playing = null }) {
+        // Keep the cover open between puzzles; only reset the game's state.
+        FullScreenCover(onDismiss = { Voice.stop(); scores = PuzzleScores.all; playing = null }) {
+            key(unit.id) {
                 PuzzleGame(unit) { next ->
+                    Voice.stop()
                     scores = PuzzleScores.all
-                    playing = null
-                    if (next != null) scope.launch { delay(450); playing = next }
+                    playing = next
                 }
             }
         }
@@ -223,19 +224,27 @@ fun PuzzleHub(autostart: Boolean = false, onClose: () -> Unit) {
 // MARK: - Playing
 
 /** What one game holds while it is played. */
-private class PuzzlePlay(val unit: LessonUnit, val puzzle: Puzzle?, private val scope: CoroutineScope) {
-    var found by mutableStateOf(listOf<String>())
-    var hinted by mutableStateOf(setOf<String>())
+private class PuzzlePlay(val unit: LessonUnit, private val scope: CoroutineScope) {
+    private val checkpointKey = PlayCheckpoint.key(AppStore.learner?.email, unit.language, "puzzle:${unit.id}")
+    private val restored = PuzzleCheckpoint.from(PlayCheckpoint.load(checkpointKey), unit)
+    val puzzle = restored?.puzzle ?: Puzzle.make(unit, AppStore.units)
+    var found by mutableStateOf(restored?.found ?: emptyList())
+    var hinted by mutableStateOf(restored?.hinted ?: emptySet())
     var start by mutableStateOf<Puzzle.Cell?>(null)
     var selection by mutableStateOf(listOf<Puzzle.Cell>())
     var hint by mutableStateOf<Puzzle.Cell?>(null)
-    var last by mutableStateOf<Puzzle.Entry?>(null)
+    var last by mutableStateOf(puzzle?.entries?.firstOrNull { it.id == found.lastOrNull() })
     var burst by mutableIntStateOf(0)
     var burstAt by mutableStateOf(Offset.Zero)
     var shake by mutableIntStateOf(0)
     var dealt by mutableStateOf(false)
     var finished by mutableStateOf(false)
     var reward by mutableStateOf<Rules.Reward?>(null)
+    init { saveDraft() }
+    private fun saveDraft() {
+        val p = puzzle ?: return
+        if (found.size < p.entries.size) PlayCheckpoint.save(checkpointKey, PuzzleCheckpoint(p, found, hinted).json)
+    }
     /** Width of one cell, in pixels. */
     var side = 0f
 
@@ -276,17 +285,19 @@ private class PuzzlePlay(val unit: LessonUnit, val puzzle: Puzzle?, private val 
         Voice.say(entry.word)
         // A word found without help counts as known; one found with a hint is still new.
         if (entry.id !in hinted) AppStore.recordWord(entry.word.term, correct = true)
-        if (found.size == puzzle.entries.size) finish(puzzle)
+        if (found.size == puzzle.entries.size) finish(puzzle) else saveDraft()
     }
 
     /** Tapping a clue shows where its word begins. It costs a star, not hearts. */
     fun help(entry: Puzzle.Entry) {
         hinted = hinted + entry.id
+        saveDraft()
         Sfx.play(Sfx.Cue.POP); Haptic.thud()
         hint = entry.cells.firstOrNull()
     }
 
     private fun finish(puzzle: Puzzle) {
+        PlayCheckpoint.remove(checkpointKey)
         val stars = Puzzle.stars(hinted.size)
         PuzzleScores.record(unit.id, stars)
         reward = AppStore.complete(
@@ -304,7 +315,7 @@ private class PuzzlePlay(val unit: LessonUnit, val puzzle: Puzzle?, private val 
 @Composable
 fun PuzzleGame(unit: LessonUnit, leave: (LessonUnit?) -> Unit) {
     val scope = rememberCoroutineScope()
-    val play = remember(unit.id) { PuzzlePlay(unit, Puzzle.make(unit, AppStore.units), scope) }
+    val play = remember(unit.id) { PuzzlePlay(unit, scope) }
     val puzzle = play.puzzle
     val next = AppStore.units.let { units ->
         val i = units.indexOfFirst { it.id == unit.id }
