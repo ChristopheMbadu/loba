@@ -237,7 +237,7 @@ fun GuessWordGame(words: List<Word>, ui: UiLang, notebook: String, onClose: () -
     val backdrop = when {
         shown != null -> if (shown) hexColor("087844") else hexColor("BA3044")
         horizontal -> hexColor("143957")
-        else -> SkyTint
+        else -> Paper
     }
     val fg = if (horizontal) Color.White else Ink
     val body = textFont(18)
@@ -266,7 +266,7 @@ fun GuessWordGame(words: List<Word>, ui: UiLang, notebook: String, onClose: () -
         ) {
             when (phase) {
                 GuessPhase.INTRO -> {
-                    LobaView(mood = Mood.WAVE, size = 88.dp)
+                    FriendView(Clip.BonoboWelcome, 96.dp, pause = 1.2)
                     KubaBand(Modifier.widthIn(max = 170.dp).clip(CircleShape), height = 8.dp)
                     Text(L("Devine le mot", "Guess the word"), style = displayFont(32), color = fg, textAlign = TextAlign.Center)
                     Text(
@@ -353,7 +353,7 @@ fun GuessWordGame(words: List<Word>, ui: UiLang, notebook: String, onClose: () -
     }
 
     if (editBook) {
-        Sheet(onDismiss = { editBook = false; loadBook() }) {
+        Sheet(onDismiss = { editBook = false; loadBook() }, container = Paper) {
             PhrasebookView(key = notebook, onClose = { editBook = false; loadBook() })
         }
     }

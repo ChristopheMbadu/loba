@@ -145,7 +145,7 @@ fun MapGameView(onClose: () -> Unit) {
     GameMusic()
 
     // A tablet held sideways uses the whole width: the map on the left, the rest beside it.
-    Column(Modifier.fillMaxSize().background(Color.White).systemBarsPadding().readable(if (mapSideBySide()) 1240.dp else 720.dp)) {
+    Column(Modifier.fillMaxSize().raffiaGround().systemBarsPadding().readable(if (mapSideBySide()) 1240.dp else 720.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -405,7 +405,7 @@ private fun MapHub(go: (MapScreen) -> Unit) {
     val rest: @Composable ColumnScope.() -> Unit = {
         if (!wide) map(Modifier)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            LobaView(mood = Mood.WAVE, size = 92.dp)
+            FriendView(Clip.BonoboWelcome, 96.dp, pause = 1.2)
             Bubble(Modifier.weight(1f, fill = false)) {
                 Text(L("Remets chaque province à sa place et découvre notre pays.", "Put every province back in its place and discover our country."), style = textFont(15, W.BOLD), color = Ink2)
             }
@@ -772,7 +772,7 @@ private fun PuzzleDone(game: PuzzleGame, ui: UiLang, go: (MapScreen) -> Unit) {
     val rest: @Composable ColumnScope.() -> Unit = {
             if (!wide) map(Modifier.heightIn(max = 300.dp))
             Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                LobaView(mood = Mood.CHEER, size = 96.dp)
+                FriendView(Clip.BonoboCorrect, 100.dp)
                 MapStars(game.stars, 44.dp)
             }
             Text(
@@ -927,7 +927,7 @@ private fun MapQuiz(ids: List<String>, go: (MapScreen) -> Unit) {
             }
         } else if (total > 0) {
             Spacer(Modifier.weight(1f))
-            LobaView(mood = if (score * 2 >= total) Mood.CHEER else Mood.HAPPY, size = 150.dp)
+            FriendView(if (score * 2 >= total) Clip.ElephantCompleted else Clip.BonoboTryAgain, 156.dp)
             Text(L("Ton score", "Your score"), style = displayFont(28), color = Ink)
             Text(
                 buildAnnotatedString {
@@ -969,7 +969,7 @@ private fun MapAtlas() {
         if (!wide) map(Modifier)
         if (chosen != null) FactCard(drc.province(chosen), full = true) else {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                LobaView(mood = Mood.THINK, size = 84.dp)
+                FriendView(Clip.PangolinThinking, 88.dp, pause = 0.6)
                 Bubble(Modifier.weight(1f, fill = false)) { Text(L("Touche une province.", "Tap a province."), style = textFont(15, W.BOLD), color = Ink2) }
             }
         }

@@ -72,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -81,6 +82,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.ImeAction
@@ -169,6 +171,8 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
     var confirmQuit by remember { mutableStateOf(false) }
     var outOfHearts by remember { mutableStateOf(false) }
     var sparks by remember { mutableIntStateOf(0) }
+    // The streak length being celebrated by the drum banner, while it is on screen.
+    var ngoma by remember { mutableStateOf<Int?>(null) }
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
@@ -204,6 +208,13 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
         } else {
             Sfx.play(Sfx.Cue.CORRECT, session.combo); Haptic.success()
             sparks += 1
+            // The drum sounds at 3, 5, 8, 12… in a row.
+            val combo = session.combo
+            if (combo in listOf(3, 5, 8, 12, 16, 20)) scope.launch {
+                ngoma = combo
+                delay(250); Sfx.play(Sfx.Cue.DRUM); Haptic.thud()
+                delay(1450); if (ngoma == combo) ngoma = null
+            }
             if (k !is ExerciseKind.Listen) e.word?.let { Voice.say(it, automatic = true) }
         }
         saveDraft()
@@ -265,7 +276,7 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
     // The back button is the close button; on the reward screen it is "Continue".
     BackHandler { if (reward != null) finish() else confirmQuit = true }
 
-    Box(Modifier.fillMaxSize().background(Color.White)) {
+    Box(Modifier.fillMaxSize().background(Paper)) {
         val exercise = session.current
         if (reward == null && exercise != null) {
             Column(Modifier.fillMaxSize().statusBarsPadding().graphicsLayer { translationX = shake.value.dp.toPx() }) {
@@ -296,6 +307,15 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
             }
         }
         Burst(trigger = sparks, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 60.dp).fillMaxWidth().height(420.dp))
+        // Keeps the last count on screen while the banner shrinks away.
+        val drummed = remember { intArrayOf(3) }
+        ngoma?.let { drummed[0] = it }
+        AnimatedVisibility(
+            visible = ngoma != null && reward == null,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 206.dp),
+            enter = scaleIn(bouncy(0.45, 0.55), initialScale = 0.4f) + fadeIn(bouncy(0.3)),
+            exit = scaleOut(bouncy(0.25)) + fadeOut(bouncy(0.25)),
+        ) { NgomaBanner(drummed[0]) }
         AnimatedVisibility(
             visible = reward != null,
             enter = fadeIn(bouncy(0.5)) + scaleIn(bouncy(0.5), initialScale = 0.96f),
@@ -345,17 +365,17 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
 
 @Composable
 private fun Header(session: LessonSession, hearts: Boolean, close: () -> Unit) {
-    Box(Modifier.fillMaxWidth().zIndex(1f)) {
-        // The close button is 44dp around a 24dp cross; the paddings keep the cross where iOS draws it.
-        Row(Modifier.readable().padding(start = 10.dp, end = 20.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+    val left = session.total - session.solved
+    Column(Modifier.fillMaxWidth().zIndex(1f)) {
+        Row(Modifier.readable().padding(start = 6.dp, end = 14.dp, top = 6.dp), verticalAlignment = Alignment.Bottom) {
             Box(Modifier.size(44.dp).tappable(onClick = close), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Close, L("Quitter la leçon", "Leave the lesson"), Modifier.size(24.dp), tint = Muted)
+                Icon(Icons.Rounded.Close, L("Quitter la leçon", "Leave the lesson"), Modifier.size(24.dp), tint = Cocoa.copy(alpha = 0.7f))
             }
-            Spacer(Modifier.width(4.dp))
-            Meter(session.progress, Modifier.weight(1f), color = if (session.combo >= 3) Sun else Leaf)
+            Spacer(Modifier.width(8.dp))
+            LessonTrail(session.solved, session.total, session.combo, stumbled = session.status == SessionStatus.WRONG, last = left <= 1, modifier = Modifier.weight(1f))
             if (hearts) {
-                Spacer(Modifier.width(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(12.dp))
+                Row(Modifier.height(44.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Art("heart", 26.dp)
                     AnimatedContent(
                         targetState = AppStore.state.hearts,
@@ -365,17 +385,14 @@ private fun Header(session: LessonSession, hearts: Boolean, close: () -> Unit) {
                 }
             }
         }
-        // Keeps the last count on screen while the label shrinks away.
-        val last = remember { intArrayOf(3) }
-        if (session.combo >= 3) last[0] = session.combo
-        AnimatedVisibility(
-            visible = session.combo >= 3,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 24.dp).offset(y = 10.dp),
-            enter = scaleIn(bouncy(0.3, 0.5)) + fadeIn(bouncy(0.3)),
-            exit = scaleOut(bouncy(0.3)) + fadeOut(bouncy(0.3)),
-        ) {
-            Text("${last[0]} ${L("d’affilée", "in a row")} 🔥", style = textFont(13, W.HEAVY), color = SunShade)
+        // What is at stake on this run: the drum's count, or a clean sheet so far.
+        Row(Modifier.readable().height(30.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (left <= 1) Text(L("Dernière ligne droite !", "Last one!"), style = textFont(13, W.HEAVY), color = CoralShade)
+            Spacer(Modifier.weight(1f))
+            if (session.combo >= 2) NgomaChip(session.combo)
+            else if (session.mistakes == 0 && session.solved >= 1) Text("✦ ${L("Sans faute", "Flawless so far")}", style = textFont(13, W.HEAVY), color = LeafShade)
         }
+        KubaBand(Modifier.alpha(0.85f), color = Cocoa, background = Sand, height = 10.dp)
     }
 }
 
@@ -384,7 +401,7 @@ private fun Footer(session: LessonSession, exercise: Exercise, answer: LessonAns
     val status = session.status
     val answering = status == SessionStatus.ANSWERING
     val wrong = status == SessionStatus.WRONG
-    val background by animateColorAsState(if (answering) Color.White else if (wrong) CoralTint else LeafTint, bouncy(0.3), label = "footer")
+    val background by animateColorAsState(if (answering) Paper else if (wrong) CoralTint else LeafTint, bouncy(0.3), label = "footer")
     val ready = when (answer) {
         is LessonAnswer.Choice, LessonAnswer.Matched -> true
         is LessonAnswer.Tiles -> answer.tiles.isNotEmpty()
@@ -392,9 +409,10 @@ private fun Footer(session: LessonSession, exercise: Exercise, answer: LessonAns
         null -> false
     }
     // The colour runs under the navigation bar; the buttons stay above it and above the keyboard.
+    if (!answering) KubaBand(color = if (wrong) CoralShade else LeafShade, background = if (wrong) CoralTint else LeafTint, height = 12.dp)
     Column(
         Modifier.fillMaxWidth().background(background)
-            .drawBehind { if (answering) drawRect(Line, size = Size(size.width, 2.dp.toPx())) }
+            .drawBehind { if (answering) drawRect(Cocoa.copy(alpha = 0.12f), size = Size(size.width, 2.dp.toPx())) }
             .navigationBarsPadding().imePadding().readable()
             .animateContentSize(bouncy(0.3, 0.3))
             .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp),
@@ -403,7 +421,7 @@ private fun Footer(session: LessonSession, exercise: Exercise, answer: LessonAns
         if (!answering) {
             val ink = if (wrong) CoralShade else LeafShade
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                LobaView(mood = if (wrong) Mood.SAD else Mood.CHEER, size = 64.dp, tappable = false)
+                FriendView(if (wrong) Clip.BonoboTryAgain else Clip.BonoboCorrect, 72.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         if (wrong) L("Pas tout à fait", "Not quite") else if (status == SessionStatus.TYPO) L("Presque parfait !", "Almost perfect!") else cheer(session.solved),
@@ -508,7 +526,7 @@ private fun Title(text: String) = Text(text, style = displayFont(25), color = In
 private fun Prompt(text: String, word: Word?) {
     LaunchedEffect(word) { word?.let { Voice.say(it, automatic = true) } }
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-        LobaView(mood = Mood.IDLE, size = 84.dp)
+        LobaView(mood = if (word == null) Mood.IDLE else Mood.WAVE, size = 84.dp)
         Bubble(Modifier.weight(1f, fill = false).tappable(enabled = word != null) { word?.let { Voice.say(it) } }) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (word != null && word.audio != null) Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(22.dp), tint = Sky)
@@ -537,9 +555,8 @@ private fun Choices(options: List<Word>, correct: Word, answer: LessonAnswer?, o
                         .padding(horizontal = 16.dp, vertical = 15.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(30.dp).border(2.dp, if (picked) tint else Line, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-                        Text("${i + 1}", style = textFont(14, W.HEAVY), color = if (picked) tint else Muted)
-                    }
+                    val marked = picked || (locked && option == correct)
+                    DiamondBadge("${i + 1}", if (marked) tint else Cocoa, filled = marked)
                     Text(label(option), style = textFont(18, W.BOLD), color = Ink, modifier = Modifier.weight(1f))
                 }
             }
@@ -553,29 +570,43 @@ private fun MatchBoard(pairs: List<Word>, draft: LessonDraft, locked: Boolean, c
     val meanings = remember(pairs) { draft.meaningOrder.ifEmpty { pairs.indices.shuffled() } }
     var selected by remember { mutableStateOf<Int?>(null) }
     var wrong by remember { mutableStateOf<Int?>(null) }
-    val matched = draft.matched
+    // A finished board sliding away has had its draft cleared: keep showing what was woven.
+    val kept = remember { arrayOf(draft.matched) }
+    if (!(locked && draft.matched.isEmpty())) kept[0] = draft.matched
+    val matched = kept[0]
+    // Shakes the hint when a meaning is tapped before a word.
+    val nudge = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         if (draft.meaningOrder.isEmpty()) changed(matched, meanings)
         if (!locked && matched.size == pairs.size) done()
     }
     val instruction = when {
-        matched.size == pairs.size -> L("Toutes les paires sont trouvées ! Touche Continuer.", "All pairs matched! Tap Continue.")
+        matched.size == pairs.size -> L("Toutes les paires sont tissées !", "Every pair is woven!")
         selected != null && wrong != null -> L("Pas cette paire. Essaie un autre sens pour « ${pairs[selected!!].term} ».", "Not a match. Try another meaning for “${pairs[selected!!].term}”.")
         selected != null -> L("Quel est le sens de « ${pairs[selected!!].term} » ?", "What does “${pairs[selected!!].term}” mean?")
-        else -> L("Commence par choisir un mot à gauche.", "Start by choosing a word on the left.")
+        else -> L("Touche un mot, puis son sens.", "Tap a word, then its meaning.")
     }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(L("Touche un mot à gauche, puis son sens à droite.", "Tap a word on the left, then its meaning on the right."), style = textFont(16, W.BOLD), color = Ink2)
-        Text("✓ ${matched.size} / ${pairs.size} ${L("paires", "pairs")}", style = textFont(15, W.HEAVY), color = LeafShade)
-        Text(instruction, style = textFont(15, W.BOLD), color = if (wrong == null) SkyShade else CoralShade,
-            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.background(if (wrong == null) SkyTint else CoralTint, RoundedCornerShape(12.dp)).padding(12.dp).heightIn(min = 44.dp))
+        Row(
+            Modifier.fillMaxWidth().graphicsLayer { translationX = nudge.value.dp.toPx() }.semantics { liveRegion = LiveRegionMode.Polite }
+                .patch(if (wrong == null) Sand else CoralTint, radius = 14.dp, lift = 0.dp).padding(horizontal = 14.dp, vertical = 8.dp).heightIn(min = 44.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(instruction, style = textFont(15, W.BOLD), color = if (wrong == null) Cocoa else CoralShade, modifier = Modifier.weight(1f))
+            Text("${matched.size}/${pairs.size}", style = displayFont(18), color = LeafShade)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-            MatchColumn(pairs, pairs.indices.toList(), "1. ${AppStore.language?.name(ui) ?: L("Mot", "Word")}", true, selected, wrong, matched, locked) { i ->
+            MatchColumn(pairs, pairs.indices.toList(), AppStore.language?.name(ui) ?: L("Mot", "Word"), true, selected, wrong, matched, locked) { i ->
                 selected = if (selected == i) null else i; wrong = null
-                Voice.say(pairs[i]); Haptic.tap()
+                Voice.say(pairs[i]); Sfx.play(Sfx.Cue.TILE, i); Haptic.tap()
             }
-            MatchColumn(pairs, meanings, "2. ${if (ui == com.congolingo.loba.core.UiLang.EN) "English" else "Français"}", false, selected, wrong, matched, locked) { i ->
-                if (selected == i) {
+            MatchColumn(pairs, meanings, if (ui == com.congolingo.loba.core.UiLang.EN) "English" else "Français", false, selected, wrong, matched, locked) { i ->
+                val chosen = selected
+                if (chosen == null) {
+                    Haptic.tap()
+                    scope.launch { nudge.animateTo(-7f, tween(60)); nudge.animateTo(7f, tween(100)); nudge.animateTo(-4f, tween(80)); nudge.animateTo(0f, tween(60)) }
+                } else if (chosen == i) {
                     val next = matched + i
                     selected = null; wrong = null
                     changed(next, meanings)
@@ -590,17 +621,21 @@ private fun MatchBoard(pairs: List<Word>, draft: LessonDraft, locked: Boolean, c
 @Composable
 private fun RowScope.MatchColumn(pairs: List<Word>, indices: List<Int>, title: String, left: Boolean, selected: Int?, wrong: Int?, matched: Set<Int>, locked: Boolean, tap: (Int) -> Unit) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(title, style = textFont(14, W.HEAVY), color = Ink2)
+        Text(title.uppercase(), style = textFont(13, W.HEAVY), color = Cocoa.copy(alpha = 0.7f))
         indices.forEach { i ->
             key(i) {
                 val complete = i in matched
                 val picked = left && selected == i
                 val incorrect = !left && wrong == i
-                Row(Modifier.fillMaxWidth().semantics { stateDescription = if (complete) L("Trouvée", "Matched") else if (picked) L("Sélectionné", "Selected") else "" }.alpha(if (complete) 0.7f else 1f)
-                    .card(selected = picked || complete || incorrect, tint = if (complete) Leaf else if (incorrect) Coral else Sky)
-                    .tappable(enabled = !locked && !complete && (left || selected != null)) { tap(i) }
-                    .padding(10.dp).heightIn(min = 44.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (complete) "✓" else if (picked) "●" else if (incorrect) "×" else "○", style = textFont(20, W.HEAVY), color = if (complete) LeafShade else if (incorrect) CoralShade else Sky)
+                // A woven pair wears its own pattern and thread, the same on both sides.
+                val thread = threadColor(i)
+                val scale by animateFloatAsState(if (picked) 1.03f else 1f, bouncy(0.2, 0.5), label = "pick")
+                Row(Modifier.fillMaxWidth().semantics { stateDescription = if (complete) L("Trouvée", "Matched") else if (picked) L("Sélectionné", "Selected") else "" }
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                    .card(selected = picked || complete || incorrect, tint = if (complete) thread else if (incorrect) Coral else Sky)
+                    .tappable(enabled = !locked && !complete) { tap(i) }
+                    .padding(horizontal = 12.dp, vertical = 8.dp).heightIn(min = 44.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (complete) KubaMotif(i, thread, 26.dp)
                     Text(if (left) pairs[i].term else pairs[i].meaning(AppStore.state.ui), style = textFont(17, W.BOLD), color = Ink, modifier = Modifier.weight(1f))
                 }
             }
@@ -699,29 +734,41 @@ private fun CompleteView(reward: Rules.Reward, accuracy: Int, combo: Int, practi
         if (Motion.still) xp.snapTo(reward.xp.toFloat()) else xp.animateTo(reward.xp.toFloat(), tween(900, easing = LinearOutSlowInEasing))
     }
     LaunchedEffect(Unit) {
-        if (reward.streakExtended) { delay(1600); Sfx.play(Sfx.Cue.STREAK) }
+        delay(700); Sfx.play(Sfx.Cue.DRUM)
+        if (reward.streakExtended) { delay(900); Sfx.play(Sfx.Cue.STREAK) }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.White)) {
-        Column(Modifier.fillMaxSize().systemBarsPadding().readable(560.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(Modifier.fillMaxSize().background(Paper)) {
+        Column(Modifier.fillMaxSize().systemBarsPadding().readable(560.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(1f))
             Box(Modifier.fillMaxWidth().height(250.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.requiredSize(340.dp)) {
                     val r = 170.dp.toPx()
-                    drawCircle(Brush.radialGradient(0f to SunTint, 20f / 170f to SunTint, 1f to Color.White.copy(alpha = 0f), center = center, radius = r), r)
+                    drawCircle(Brush.radialGradient(0f to SunTint, 20f / 170f to SunTint, 1f to Paper.copy(alpha = 0f), center = center, radius = r), r)
                 }
-                SunRays(Modifier.requiredSize(330.dp).graphicsLayer { alpha = (0.55f * pop).coerceIn(0f, 1f) })
-                LobaView(mood = Mood.CHEER, size = 190.dp, modifier = Modifier.graphicsLayer { translationY = 40.dp.toPx() * (1f - pop) })
+                SunRays(Modifier.requiredSize(320.dp).graphicsLayer { alpha = (0.6f * pop).coerceIn(0f, 1f) })
+                // The end of the trail: the okapi has reached the chest.
+                Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp), verticalAlignment = Alignment.Bottom) {
+                    OkapiView(OkapiMood.CHEER, 164.dp, Modifier.graphicsLayer { translationX = -60.dp.toPx() * (1f - pop) })
+                    Art("chestOpen", 84.dp, Modifier.zIndex(1f).offset(x = (-12).dp).padding(bottom = 6.dp).graphicsLayer {
+                        transformOrigin = TransformOrigin(0.5f, 1f); val k = (0.4f + 0.6f * pop).coerceAtLeast(0f); scaleX = k; scaleY = k
+                    })
+                    // The elephant trumpets for a lesson finished; it faces the chest from the other side.
+                    FriendView(Clip.ElephantCompleted, 140.dp, Modifier.offset(x = (-24).dp).graphicsLayer {
+                        scaleX = -1f; translationX = 60.dp.toPx() * (1f - pop); alpha = pop.coerceIn(0f, 1f)
+                    })
+                }
             }
             Text(
                 if (reward.perfect) L("Sans faute !", "Flawless!") else if (practice) L("Pratique terminée !", "Practice done!") else L("Leçon terminée !", "Lesson complete!"),
                 style = displayFont(34), color = Ink, textAlign = TextAlign.Center,
             )
+            KubaBand(Modifier.padding(horizontal = 20.dp).clipToBounds().alpha(pop.coerceIn(0f, 1f)), color = Cocoa, background = Sand, height = 12.dp)
             Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Stat("bolt", "+${xp.value.roundToInt()}", "XP", SunShade, pop)
-                Stat("target", "$accuracy%", L("Précision", "Accuracy"), LeafShade, pop)
-                if (reward.gems > 0) Stat("gem", "+${reward.gems}", L("Gemmes", "Gems"), Sky, pop)
-                else Stat("flame", "$combo", L("Série max", "Best combo"), Coral, pop)
+                Stat("+${xp.value.roundToInt()}", "XP", SunShade, pop) { Art("bolt", 34.dp) }
+                Stat("$accuracy%", L("Précision", "Accuracy"), LeafShade, pop) { Art("target", 34.dp) }
+                if (reward.gems > 0) Stat("+${reward.gems}", L("Gemmes", "Gems"), Sky, pop) { Art("gem", 34.dp) }
+                else Stat("×$combo", "Ngoma", Cocoa, pop) { NgomaDrum(34.dp, if (shown) 1 else 0) }
             }
             if (reward.streakExtended) {
                 val streak = Rules.visibleStreak(AppStore.state, AppStore.today)
@@ -746,14 +793,14 @@ private fun CompleteView(reward: Rules.Reward, accuracy: Int, combo: Int, practi
 }
 
 @Composable
-private fun RowScope.Stat(art: String, value: String, label: String, color: Color, pop: Float) {
+private fun RowScope.Stat(value: String, label: String, color: Color, pop: Float, art: @Composable () -> Unit) {
     Column(
         Modifier.weight(1f)
             .graphicsLayer { val s = 0.6f + 0.4f * pop; scaleX = s; scaleY = s; alpha = pop.coerceIn(0f, 1f) }
             .card().padding(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Art(art, 34.dp)
+        art()
         Text(value, style = displayFont(24), color = color)
         Text(label.uppercase(), style = textFont(12, W.HEAVY), color = Muted)
     }

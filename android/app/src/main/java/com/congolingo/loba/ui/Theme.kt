@@ -22,7 +22,7 @@ val Sun = hexColor("ffc22e"); val SunShade = hexColor("e09f00"); val SunTint = h
 val Coral = hexColor("f0524f"); val CoralShade = hexColor("c93a3c"); val CoralTint = hexColor("ffe3e1")
 val Plum = hexColor("8b5cf6"); val PlumShade = hexColor("6d3fe0")
 val Ink = hexColor("2a2540"); val Ink2 = hexColor("5b5670"); val Muted = hexColor("8f8aa3")
-val Line = hexColor("ece5db"); val LineShade = hexColor("ddd3c4"); val Surface = hexColor("f9f5ef")
+val Line = hexColor("eee0c8"); val LineShade = hexColor("dcc9a8"); val Surface = hexColor("fbf1df")
 val Cocoa = hexColor("5a3a22"); val Paper = hexColor("fff6e6"); val Sand = hexColor("f3e3c3")
 
 /** Nunito's weights, as the iOS app names them (`.text(17, .heavy)`). */

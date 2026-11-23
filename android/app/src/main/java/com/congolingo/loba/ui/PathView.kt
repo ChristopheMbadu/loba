@@ -74,22 +74,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -119,6 +121,8 @@ import com.congolingo.loba.core.Sfx
 import com.congolingo.loba.core.Voice
 import com.congolingo.loba.core.lessonsPerUnit
 import kotlinx.coroutines.delay
+import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -137,7 +141,7 @@ fun TabsView() {
     val page: @Composable () -> Unit = {
         // Each tab keeps its scroll position while another one is shown.
         pages.SaveableStateProvider(tab) {
-            Column(Modifier.fillMaxSize().background(Color.White)) {
+            Column(Modifier.fillMaxSize().raffiaGround()) {
                 StatsBar()
                 when (tab) {
                     0 -> PathView()
@@ -150,40 +154,42 @@ fun TabsView() {
         }
     }
     // Built by hand, not a material NavigationBar: the artwork keeps its own colours.
-    val items: @Composable (Modifier) -> Unit = { each ->
-        TabItem("navLearn", L("Apprendre", "Learn"), tab == 0, each) { pick(0) }
-        TabItem("dumbbell", L("Pratique", "Practice"), tab == 1, each) { pick(1) }
-        TabItem("target", L("Quêtes", "Quests"), tab == 2, each, claimable) { pick(2) }
-        TabItem("navShop", L("Boutique", "Shop"), tab == 3, each) { pick(3) }
-        TabItem("navProfile", L("Profil", "Profile"), tab == 4, each) { pick(4) }
+    val items: @Composable (Modifier, Boolean) -> Unit = { each, bar ->
+        TabItem("navLearn", L("Apprendre", "Learn"), tab == 0, each, bar = bar) { pick(0) }
+        TabItem("dumbbell", L("Pratique", "Practice"), tab == 1, each, bar = bar) { pick(1) }
+        TabItem("target", L("Quêtes", "Quests"), tab == 2, each, claimable, bar) { pick(2) }
+        TabItem("navShop", L("Boutique", "Shop"), tab == 3, each, bar = bar) { pick(3) }
+        TabItem("navProfile", L("Profil", "Profile"), tab == 4, each, bar = bar) { pick(4) }
     }
 
     if (LocalConfiguration.current.screenWidthDp >= 600) {
         // Tablets: the tabs run down the left side, where a thumb holds the tablet.
-        Row(Modifier.fillMaxSize().background(Color.White).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+        Row(Modifier.fillMaxSize().background(Paper).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
             Column(
-                Modifier.width(96.dp).fillMaxHeight()
+                Modifier.width(96.dp).fillMaxHeight().background(Paper)
                     .drawBehind { drawRect(Line, Offset(size.width - 2.dp.toPx(), 0f), Size(2.dp.toPx(), size.height)) }
                     .navigationBarsPadding().padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) { items(Modifier.fillMaxWidth().heightIn(min = 64.dp)) }
+            ) { items(Modifier.fillMaxWidth().heightIn(min = 64.dp), false) }
             Box(Modifier.weight(1f).fillMaxHeight()) { page() }
         }
     } else {
-        Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding()) {
+        Column(Modifier.fillMaxSize().background(Paper).statusBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) { page() }
+            // The bar at the bottom is paper too, edged in cocoa, with cocoa labels.
             Row(
-                Modifier.fillMaxWidth().background(Color.White)
-                    .drawBehind { drawRect(Line, Offset.Zero, Size(size.width, 2.dp.toPx())) }
+                Modifier.fillMaxWidth().background(Paper)
+                    .drawBehind { drawRect(Cocoa.copy(alpha = 0.35f), Offset.Zero, Size(size.width, 1.dp.toPx())) }
                     .navigationBarsPadding().padding(top = 4.dp, bottom = 2.dp),
-            ) { items(Modifier.weight(1f)) }
+            ) { items(Modifier.weight(1f), true) }
         }
     }
 }
 
-/** The artwork is drawn at 30 points, as in the iOS tab bar. */
+/** The artwork is drawn at 30 points, as in the iOS tab bar. `bar`: in the bar at the bottom, where the labels are cocoa. */
 @Composable
-private fun TabItem(art: String, label: String, selected: Boolean, modifier: Modifier, badge: Int = 0, onClick: () -> Unit) {
+private fun TabItem(art: String, label: String, selected: Boolean, modifier: Modifier, badge: Int = 0, bar: Boolean = false, onClick: () -> Unit) {
+    val ink = if (bar) (if (selected) Cocoa else Cocoa.copy(alpha = 0.55f)) else if (selected) Sky else Muted
     Column(
         modifier
             .selectable(selected, remember { MutableInteractionSource() }, indication = null, role = Role.Tab, onClick = onClick)
@@ -200,7 +206,7 @@ private fun TabItem(art: String, label: String, selected: Boolean, modifier: Mod
                 ) { Text("$badge", style = textFont(12, W.HEAVY), color = Color.White) }
             }
         }
-        Text(label, style = textFont(11, W.BOLD), color = if (selected) Sky else Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = textFont(11, W.BOLD), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -314,7 +320,16 @@ private fun UnitSection(
         Box(
             Modifier.zIndex(1f).padding(start = 16.dp, end = 16.dp, top = 16.dp).fillMaxWidth()
                 .drawBehind { drawRoundRect(edge, Offset(0f, 5.dp.toPx()), size, CornerRadius(22.dp.toPx())) }
-                .clip(shape).background(face),
+                .clip(shape).background(face)
+                // A row of white stitches just inside the edge.
+                .drawWithContent {
+                    drawContent()
+                    val inset = 5.75.dp.toPx()
+                    drawRoundRect(
+                        Color.White.copy(alpha = 0.5f), Offset(inset, inset), Size(size.width - inset * 2, size.height - inset * 2), CornerRadius(16.25.dp.toPx()),
+                        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
+                    )
+                },
         ) {
             KubaWeave(Modifier.matchParentSize())
             Row(Modifier.padding(18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -344,6 +359,7 @@ private fun UnitSection(
 
         BoxWithConstraints(Modifier.fillMaxWidth().height(pathTop + pathSpacing * lessonsPerUnit + 70.dp)) {
             val width = maxWidth
+            Riverbanks(seed = number, flip = flip, alive = unlocked)
             Riverbed(unlocked, flip)
             for (i in 0 until lessonsPerUnit) {
                 val state = if (!unlocked) NodeState.LOCKED else if (i < done) NodeState.DONE else if (i == done) NodeState.CURRENT else NodeState.LOCKED
@@ -352,9 +368,81 @@ private fun UnitSection(
             At(width / 2 + x(lessonsPerUnit).dp, y(lessonsPerUnit)) { ChestView(unit) }
             if (isCurrent) {
                 val at = min(done, lessonsPerUnit - 1)
-                At(if (x(at) > 0) 70.dp else width - 70.dp, y(at) + 8.dp) { LobaView(mood = if (done == 0) Mood.WAVE else Mood.HAPPY, size = 104.dp) }
+                val lobaLeft = x(at) > 0
+                At(if (lobaLeft) 70.dp else width - 70.dp, y(at) + 8.dp) { LobaView(mood = if (done == 0) Mood.WAVE else Mood.HAPPY, size = 104.dp) }
+                // The okapi waits on the other bank, by the stone that comes next. It faces right: turned round when it stands on the right bank.
+                At(if (lobaLeft) width - 58.dp else 58.dp, y(min(done + 1, lessonsPerUnit)) + 26.dp) {
+                    OkapiView(OkapiMood.IDLE, 92.dp, Modifier.graphicsLayer { scaleX = if (lobaLeft) -1f else 1f })
+                }
             } else if (unlocked) {
                 At(if (x(1) > 0) 64.dp else width - 64.dp, y(1) + 20.dp) { Text(unit.icon, fontSize = 54.sp, color = Ink, modifier = Modifier.alpha(0.9f)) }
+            }
+        }
+    }
+}
+
+/** What grows along the river: bushes with a few flowers, and a palm now and then. Kept clear of the water. */
+@Composable
+private fun Riverbanks(seed: Int, flip: Boolean, alive: Boolean) {
+    fun chance(i: Int): Float {
+        val v = sin((i + seed * 37) * 12.9898) * 43758.5453
+        return (v - floor(v)).toFloat()
+    }
+    // How far the river swings from the middle at each stone.
+    fun river(i: Int): Float = sin(i * 1.05 + 0.4).toFloat() * 62f * (if (flip) -1 else 1)
+    Canvas(Modifier.fillMaxSize().clearAndSetSemantics {}) {
+        val bush = if (alive) Leaf else hexColor("cfcad8")
+        val dark = if (alive) LeafShade else hexColor("b9b3c6")
+        val stemColor = if (alive) hexColor("7a4a2a") else dark
+        val flowers = if (alive) listOf(Sun, Coral, Color.White) else listOf(Color.White)
+        val plant = if (alive) 0.5f else 0.6f
+        val bloom = if (alive) 0.9f else 0.7f
+        // Drawn in dp, with the numbers iOS uses in points.
+        val w = size.width / density
+        val h = size.height / density
+        scale(density, density, Offset.Zero) {
+            var n = 0
+            var y = 26f
+            while (y < h - 20) {
+                // where the river is at this height, between two stones
+                val step = (y - pathTop.value) / pathSpacing.value
+                val a = floor(step).toInt()
+                val f = step - a
+                val centre = w / 2 + river(a) * (1 - f) + river(a + 1) * f
+                for (side in intArrayOf(-1, 1)) {
+                    n += 1
+                    if (chance(n) <= 0.28f) continue
+                    val room = if (side < 0) centre - 62 else w - centre - 62
+                    if (room <= 34) continue
+                    val x = if (side < 0) 8 + chance(n + 3) * (room - 30) else w - 8 - chance(n + 3) * (room - 30)
+                    val r = 13 + chance(n + 5) * 12
+                    if (chance(n + 9) > 0.78f) {
+                        // a palm
+                        val stem = Path().apply { moveTo(x, y + 14); quadraticTo(x - 5, y - 4, x + 5, y - 26) }
+                        drawPath(stem, stemColor, alpha = plant, style = Stroke(5f, cap = StrokeCap.Round))
+                        for (degrees in doubleArrayOf(-165.0, -130.0, -95.0, -60.0, -25.0)) {
+                            val t = Math.toRadians(degrees)
+                            val cx = cos(t).toFloat()
+                            val sy = sin(t).toFloat()
+                            val leaf = Path().apply {
+                                moveTo(x + 5, y - 26)
+                                quadraticTo(x + 5 + cx * 16, y - 26 + sy * 22 - 4, x + 5 + cx * 26, y - 26 + sy * 15 + 9)
+                            }
+                            drawPath(leaf, dark, alpha = plant, style = Stroke(5f, cap = StrokeCap.Round))
+                        }
+                    } else {
+                        drawOval(bush, Offset(x - r, y - r * 0.7f), Size(r * 2, r * 1.4f), alpha = plant)
+                        drawOval(dark, Offset(x - r * 0.2f, y - r * 1.05f), Size(r * 1.5f, r * 1.3f), alpha = plant)
+                        drawOval(dark, Offset(x - r * 1.2f, y - r * 0.3f), Size(r * 1.3f, r), alpha = plant)
+                        for (k in 0 until 3) {
+                            if (chance(n + 20 + k) <= 0.45f) continue
+                            val fx = x + (chance(n + 30 + k) - 0.5f) * r * 1.8f
+                            val fy = y + (chance(n + 40 + k) - 0.6f) * r
+                            drawCircle(flowers[(n + k) % flowers.size], 2.5f, Offset(fx, fy), alpha = bloom)
+                        }
+                    }
+                }
+                y += 46
             }
         }
     }
@@ -549,7 +637,7 @@ private fun GuideSheet(unit: LessonUnit) {
     val ui = AppStore.state.ui
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
-            LobaView(mood = Mood.THINK, size = 84.dp)
+            FriendView(Clip.PangolinHint, 92.dp, pause = 1.2)
             Bubble(Modifier.weight(1f, fill = false).padding(bottom = 16.dp)) { Text(unit.tip, style = textFont(16), color = Ink) }
         }
         Text(L("Les mots de l’unité", "Words in this unit").uppercase(), style = textFont(14, W.HEAVY), letterSpacing = 1.sp, color = Muted)
@@ -572,25 +660,30 @@ private fun TodayCard() {
     val s = AppStore.state
     val xp = if (s.daily.day == AppStore.today) s.daily.xp else 0
     val done = xp >= s.goal
-    Box(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp).fillMaxWidth()
-            .drawBehind { drawRoundRect(hexColor("0f5f99"), Offset(0f, 5.dp.toPx()), size, CornerRadius(24.dp.toPx())) }
-            .clip(RoundedCornerShape(24.dp))
-            .background(Brush.linearGradient(listOf(hexColor("2aa9f5"), SkyShade))),
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp).fillMaxWidth()
+            .drawBehind { drawRoundRect(Cocoa.copy(alpha = 0.3f), Offset(0f, 5.dp.toPx()), size, CornerRadius(24.dp.toPx())) }
+            .clip(shape).border(2.dp, Cocoa.copy(alpha = 0.35f), shape),
     ) {
-        KubaWeave(Modifier.matchParentSize())
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                GoalRing(xp.toDouble() / max(1, s.goal).toDouble())
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(if (done) L("Objectif atteint !", "Goal reached!") else L("Objectif du jour", "Today’s goal"), style = displayFont(20), color = Color.White)
-                    Text("${min(xp, s.goal)} / ${s.goal} XP", style = textFont(15, W.BOLD), color = Color.White.copy(alpha = 0.85f))
+        // A window onto the land, with today's goal sewn on as a patch of blue cloth.
+        Box(Modifier.fillMaxWidth().height(128.dp)) {
+            Scenery(Modifier.matchParentSize(), water = 0.24f)
+            OkapiView(if (done) OkapiMood.CHEER else OkapiMood.IDLE, 86.dp, Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = (128 * 0.24f - 8).dp))
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(10.dp).graphicsLayer { rotationZ = 1.5f }
+                    .patch(Sky, radius = 20.dp, thread = Color.White, lift = 4.dp)
+                    .padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GoalRing(xp.toDouble() / max(1, s.goal).toDouble(), 50.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(if (done) L("Objectif atteint !", "Goal reached!") else L("Objectif du jour", "Today’s goal"), style = displayFont(18), color = Color.White)
+                    Text("${min(xp, s.goal)} / ${s.goal} XP", style = textFont(14, W.BOLD), color = Color.White.copy(alpha = 0.9f))
                 }
-                LobaView(mood = if (done) Mood.CHEER else Mood.HAPPY, size = 62.dp)
-            }
-            Box(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(vertical = 10.dp, horizontal = 6.dp)) {
-                WeekStrip(Modifier.fillMaxWidth())
             }
         }
+        KubaBand(color = Cocoa, background = Sand, height = 10.dp)
+        WeekStrip(Modifier.background(Color.White).padding(vertical = 12.dp, horizontal = 8.dp))
     }
 }

@@ -74,12 +74,17 @@ object AppStore {
         guest = prefs.getBoolean("loba-guest", false)
         learner = prefs.getString("loba-learner", null)?.let { try { Learner.from(JSONObject(it)) } catch (_: Exception) { null } }
         tick()
+        publishWidget()
     }
+
+    /** The home-screen widgets show the streak and today's XP of whoever is learning on this phone. */
+    private fun publishWidget() = WidgetBridge.publish(state, started = admitted && state.onboarded)
 
     private fun remember(who: Learner?) {
         if (who == learner) return
         learner = who
         if (who != null) prefs.edit().putString("loba-learner", who.json.toString()).apply() else prefs.edit().remove("loba-learner").apply()
+        publishWidget()
     }
 
     val units: List<LessonUnit> get() = catalog.units(state.lang)
@@ -125,6 +130,7 @@ object AppStore {
         if (next == state) return
         state = next
         prefs.edit().putString("loba-state", next.json.toString()).apply()
+        publishWidget()
         if (applying) return
         unsynced = true
         if (!signedIn) return
@@ -208,6 +214,7 @@ object AppStore {
     fun continueAsGuest() {
         guest = true
         prefs.edit().putBoolean("loba-guest", true).apply()
+        publishWidget()
     }
 
     suspend fun signOut() {
@@ -234,6 +241,7 @@ object AppStore {
         remember(null)
         guest = false
         prefs.edit().putBoolean("loba-guest", false).apply()
+        publishWidget()
         applying = true
         eraseProgress()
         applying = false

@@ -1,0 +1,5 @@
+<resources>
+    <!-- The phone's own widget corners, and the ones it gives to what sits just inside them. -->
+    <dimen name="w_radius">@android:dimen/system_app_widget_background_radius</dimen>
+    <dimen name="w_radius_stitches">@android:dimen/system_app_widget_inner_radius</dimen>
+</resources>

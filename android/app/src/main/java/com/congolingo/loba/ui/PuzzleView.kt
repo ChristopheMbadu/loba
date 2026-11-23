@@ -148,7 +148,7 @@ fun PuzzleHub(autostart: Boolean = false, onClose: () -> Unit) {
     val open = units.indexOfFirst { scores[it.id] == null }.let { if (it < 0) units.size else it }
 
     GameMusic()
-    Column(Modifier.fillMaxSize().background(Color.White).systemBarsPadding().readable(720.dp)) {
+    Column(Modifier.fillMaxSize().raffiaGround().systemBarsPadding().readable(720.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CloseButton(onClose)
             Spacer(Modifier.weight(1f))
@@ -166,7 +166,7 @@ fun PuzzleHub(autostart: Boolean = false, onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                LobaView(mood = Mood.WAVE, size = 104.dp)
+                FriendView(Clip.PangolinThinking, 108.dp, pause = 0.6)
                 Bubble(Modifier.weight(1f, fill = false)) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(L("Mots mêlés", "Word hunt"), style = displayFont(26), color = Ink)
@@ -322,7 +322,7 @@ fun PuzzleGame(unit: LessonUnit, leave: (LessonUnit?) -> Unit) {
         if (i >= 0 && i + 1 < units.size) units[i + 1] else null
     }
 
-    Box(Modifier.fillMaxSize().background(Color.White).systemBarsPadding().readable(680.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().raffiaGround().systemBarsPadding().readable(680.dp), contentAlignment = Alignment.Center) {
         if (puzzle != null) {
             Crossfade(play.finished && play.reward != null, Modifier.fillMaxSize(), animationSpec = tween(350), label = "done") { done ->
                 val reward = play.reward
@@ -331,7 +331,7 @@ fun PuzzleGame(unit: LessonUnit, leave: (LessonUnit?) -> Unit) {
             }
         } else {
             Column(Modifier.padding(30.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                LobaView(mood = Mood.THINK, size = 140.dp)
+                FriendView(Clip.ElephantResting, 150.dp)
                 Text(
                     L("Pas encore assez de mots courts dans cette unité.", "Not enough short words in this unit yet."),
                     style = textFont(17, W.BOLD), color = Ink2, textAlign = TextAlign.Center,
@@ -396,7 +396,7 @@ private fun Board(play: PuzzlePlay, puzzle: Puzzle, leave: (LessonUnit?) -> Unit
         ) { last ->
             if (last != null) Discovery(last, play.color(last), ui)
             else Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                LobaView(mood = Mood.THINK, size = 84.dp)
+                FriendView(Clip.PangolinThinking, 90.dp, pause = 0.6)
                 Bubble(Modifier.weight(1f, fill = false)) {
                     Text(
                         L("Glisse ton doigt sur les lettres. Besoin d’aide ? Touche un indice.", "Slide your finger across the letters. Stuck? Tap a clue."),
@@ -609,7 +609,7 @@ private fun folded(s: String): Pair<String, List<Int>> {
 private fun PuzzleDone(puzzle: Puzzle, stars: Int, reward: Rules.Reward, next: LessonUnit?, leave: (LessonUnit?) -> Unit) {
     val ui = AppStore.state.ui
     var shown by remember { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize().background(Color.White)) {
+    Box(Modifier.fillMaxSize().raffiaGround()) {
         Column(Modifier.fillMaxSize()) {
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -617,7 +617,10 @@ private fun PuzzleDone(puzzle: Puzzle, stars: Int, reward: Rules.Reward, next: L
             ) {
                 Box(Modifier.fillMaxWidth().height(170.dp), contentAlignment = Alignment.Center) {
                     SunRays(Modifier.requiredSize(280.dp).alpha(0.5f))
-                    LobaView(mood = Mood.CHEER, size = 150.dp)
+                    Row(horizontalArrangement = Arrangement.spacedBy((-4).dp), verticalAlignment = Alignment.Bottom) {
+                        OkapiView(OkapiMood.CHEER, 150.dp)
+                        Art("chestOpen", 70.dp, Modifier.padding(bottom = 4.dp))
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     for (n in 0 until 3) {

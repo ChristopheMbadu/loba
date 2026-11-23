@@ -45,9 +45,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.congolingo.loba.LobaWidgets
 import com.congolingo.loba.core.Api
 import com.congolingo.loba.core.ApiError
 import com.congolingo.loba.core.AppStore
@@ -64,11 +66,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.min
 
+/** @param figure the picture beside the heading: the okapi for practice, the drum for quests, the chest for the shop. */
 @Composable
-private fun PageHead(title: String, text: String) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = displayFont(30), color = Ink)
-        Text(text, style = textFont(16), color = Ink2)
+private fun PageHead(title: String, text: String, figure: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ClothTitle(title)
+                Text(text, style = textFont(16), color = Ink2)
+            }
+            figure()
+        }
+        KubaBand(Modifier.align(Alignment.BottomCenter).alpha(0.8f), color = Cocoa, background = Sand, height = 8.dp)
     }
 }
 
@@ -110,7 +119,7 @@ fun PracticeView() {
     val seen = s.words.keys.any { it.startsWith("${s.lang}:") }
     val listen = s.voice && pool.count { it.audio != null } >= 4
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readable(720.dp).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        PageHead(L("Pratique", "Practice"), L("La pratique ne coûte jamais de cœurs. Les mots ratés reviennent plus souvent.", "Practice never costs hearts. Words you miss come back more often."))
+        PageHead(L("Pratique", "Practice"), L("La pratique ne coûte jamais de cœurs. Les mots ratés reviennent plus souvent.", "Practice never costs hearts. Words you miss come back more often.")) { OkapiView(OkapiMood.IDLE, 78.dp) }
         TileCard(
             "headphones", SunTint, L("Le jardin des chansons", "The Song Garden"),
             L("Écoute, danse et retrouve les chansons de chez nous.", "Listen, dance and discover the songs we grew up with."),
@@ -159,7 +168,7 @@ fun PracticeView() {
             GuessWordGame(words = pool.filter { it.guessWord }, ui = s.ui, notebook = Notebook.key(), onClose = { guessing = false })
         }
     }
-    if (phrasebook) Sheet(onDismiss = { phrasebook = false }) { PhrasebookView(key = Notebook.key(), onClose = { phrasebook = false }) }
+    if (phrasebook) Sheet(onDismiss = { phrasebook = false }, container = Paper) { PhrasebookView(key = Notebook.key(), onClose = { phrasebook = false }) }
     if (map) FullScreenCover(onDismiss = { map = false }) { MapGameView(onClose = { map = false }) }
 }
 
@@ -170,7 +179,7 @@ fun QuestsView() {
     val quests = Rules.dailyQuests(AppStore.state, AppStore.today)
     val art = mapOf("xp" to "bolt", "lessons" to "book", "combo" to "flame", "perfect" to "target")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readable(720.dp).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        PageHead(L("Quêtes du jour", "Daily quests"), L("De nouvelles quêtes chaque matin. Les gemmes s’échangent à la boutique.", "New quests every morning. Spend your gems in the shop."))
+        PageHead(L("Quêtes du jour", "Daily quests"), L("De nouvelles quêtes chaque matin. Les gemmes s’échangent à la boutique.", "New quests every morning. Spend your gems in the shop.")) { NgomaDrum(58.dp, modifier = Modifier.padding(bottom = 4.dp)) }
         for (q in quests) {
             val claimed = q.id.raw in AppStore.state.daily.claimed
             Column(
@@ -215,7 +224,7 @@ private fun questTitle(q: Rules.Quest): String = when (q.id) {
 fun ShopView() {
     val s = AppStore.state
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readable(720.dp).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        PageHead(L("Boutique", "Shop"), L("Dépense tes gemmes pour protéger ta série ou aller plus vite.", "Spend gems to protect your streak or go faster."))
+        PageHead(L("Boutique", "Shop"), L("Dépense tes gemmes pour protéger ta série ou aller plus vite.", "Spend gems to protect your streak or go faster.")) { Art("chestOpen", 62.dp, Modifier.padding(bottom = 2.dp)) }
         ShopRow(Rules.ShopItem.REFILL, "heart", CoralTint, L("Recharge de cœurs", "Heart refill"), L("Retrouve tes 5 cœurs tout de suite.", "Get all 5 hearts back right away."))
         ShopRow(
             Rules.ShopItem.FREEZE, "freeze", SkyTint, L("Gel de série", "Streak freeze"),
@@ -261,6 +270,8 @@ fun ProfileView() {
     var accountError by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val links = LocalUriHandler.current
+    val context = LocalContext.current
+    val canPinWidget = remember { LobaWidgets.canPin(context) }
 
     val s = AppStore.state
     val ui = s.ui
@@ -310,6 +321,12 @@ fun ProfileView() {
             ToggleRow(L("Musique (fond et chansons)", "Music (background & songs)"), Music.enabled) { Music.toggle() }
             ToggleRow(L("Enregistrements audio", "Audio recordings"), s.voice) { AppStore.toggleVoice() }
             ToggleRow(L("Rappel du soir (19 h)", "Evening reminder (7 pm)"), reminder) { scope.launch { reminder = Reminder.set(!reminder) } }
+            // Android only: the home screen places the widget itself, where it allows an app to ask.
+            if (canPinWidget) {
+                SettingRow(L("Ajouter le widget", "Add the widget"), sub = L("Ta série et un mot de Kapi sur ton écran d’accueil.", "Your streak and a word from Kapi on your home screen.")) {
+                    ChunkyButton(L("Ajouter", "Add"), kind = Chunky.OUTLINE, small = true) { LobaWidgets.pin(context) }
+                }
+            }
         }
 
         Column {
@@ -348,7 +365,7 @@ fun ProfileView() {
     }
 
     if (editing) Sheet(onDismiss = { editing = false }, expanded = false) { EditProfile(scope, onClose = { editing = false }) }
-    auth?.let { m -> Sheet(onDismiss = { auth = null }) { AuthView(initial = m, onClose = { auth = null }) } }
+    auth?.let { m -> Sheet(onDismiss = { auth = null }, container = Paper) { AuthView(initial = m, onClose = { auth = null }) } }
     if (confirmErase) {
         Confirm(
             L("Effacer ta progression ?", "Erase your progress?"), L("XP, série, mots appris : tout repart de zéro.", "XP, streak, words learned: everything starts over."),

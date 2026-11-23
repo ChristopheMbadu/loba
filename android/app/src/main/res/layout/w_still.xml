@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The sleeping elephant, and Kapi before anyone has started: they keep still. -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_still"
+    style="@style/WidgetMascot"
+    android:src="@drawable/w_elephant_rest" />

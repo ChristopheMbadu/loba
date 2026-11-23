@@ -1,0 +1,5 @@
+<resources>
+    <string name="widget_description">Ta série et un mot de Kapi, tout au long de la journée.</string>
+    <string name="widget_sample_days">jours</string>
+    <string name="widget_sample_line">Ta leçon du jour t’attend.</string>
+</resources>

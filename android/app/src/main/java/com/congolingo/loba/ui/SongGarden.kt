@@ -66,7 +66,7 @@ fun SongGarden(onClose: () -> Unit) {
             SongControl(Icons.Rounded.Close,L("Fermer","Close"),onClick=onClose)
         }
     }
-    Box(Modifier.fillMaxSize().background(Color(0xfffcf9f2)).systemBarsPadding()) {
+    Box(Modifier.fillMaxSize().raffiaGround().systemBarsPadding()) {
         val grid: @Composable (Modifier) -> Unit = { place ->
         LazyVerticalGrid(columns=GridCells.Adaptive(148.dp),modifier=place,contentPadding=if(wide)PaddingValues(vertical=20.dp) else PaddingValues(start=20.dp,end=20.dp,top=20.dp,bottom=if(library.selected!=null)120.dp else 20.dp),horizontalArrangement=Arrangement.spacedBy(16.dp),verticalArrangement=Arrangement.spacedBy(20.dp)) {
             if(!wide) {

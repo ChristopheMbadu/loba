@@ -32,5 +32,33 @@
                 <data android:scheme="loba" android:host="auth" />
             </intent-filter>
         </activity>
+
+        <!-- The home-screen widget: the streak and a word from Kapi. It is drawn again at each turn of the day
+             (an alarm it sets itself), and when the clock is set or moved to another time zone. -->
+        <receiver
+            android:name=".StreakWidget"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/streak_widget" />
+        </receiver>
+        <!-- The same widget, offered four cells wide. -->
+        <receiver
+            android:name=".StreakWidgetWide"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/streak_widget_wide" />
+        </receiver>
     </application>
 </manifest>

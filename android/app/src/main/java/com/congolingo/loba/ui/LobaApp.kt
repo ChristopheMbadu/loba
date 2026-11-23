@@ -23,6 +23,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,9 +36,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,9 +64,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -76,7 +79,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import com.congolingo.loba.core.Api
 import com.congolingo.loba.core.ApiError
 import com.congolingo.loba.core.AppStore
@@ -92,6 +97,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.sin
 
 @Composable
@@ -99,10 +105,12 @@ fun RootView() {
     var launched by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { Sfx.warmUp(); AppStore.start() }
     LaunchedEffect(Unit) { DRC.refresh() }
+    val hello = remember { CompletableDeferred<Unit>() }
     LaunchedEffect(Unit) {
-        // Long enough to be seen. Someone already known to this phone goes straight in; otherwise wait
-        // for the server's answer (a session may exist), but never more than a few seconds.
-        delay(if (DebugFlags.quick) 0 else 3600)
+        // Kapi's hello is watched up to the moment the name has settled, however long the animation took to
+        // load, but a phone that cannot load it is not kept waiting. Someone already known to this phone then
+        // goes straight in; otherwise wait for the server's answer (a session may exist), a few seconds at most.
+        if (!DebugFlags.quick) withTimeoutOrNull(9000) { hello.await() }
         repeat(30) { if (!AppStore.admitted && !AppStore.ready) delay(100) }
         launched = true
     }
@@ -116,18 +124,22 @@ fun RootView() {
             }
         }
         DebugLaunch()
-        AnimatedVisibility(!launched, enter = fadeIn(tween(0)), exit = fadeOut(tween(400)) + scaleOut(tween(400), targetScale = 1.08f)) { SplashView() }
+        AnimatedVisibility(!launched, enter = fadeIn(tween(0)), exit = fadeOut(tween(400)) + scaleOut(tween(400), targetScale = 1.08f)) { SplashView(onReady = { hello.complete(Unit) }) }
     }
 }
 
-/** For screenshots while developing: `demo` skips sign-in and onboarding, `screen` opens that screen. See DebugFlags. */
+/**
+ * For screenshots while developing: `demo` skips sign-in and onboarding, `screen` opens that screen. See DebugFlags.
+ * Two more values of `screen`: `onboarding` (with `demo`) stops on the two questions asked before the first lesson,
+ * and `signup` (without `demo`) opens the sign-up sheet over the welcome screen.
+ */
 @Composable
 private fun DebugLaunch() {
     var cover by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         if (!DebugFlags.demo) return@LaunchedEffect
         AppStore.continueAsGuest()
-        if (!AppStore.state.onboarded) AppStore.finishOnboarding("ln", 20)
+        if (!AppStore.state.onboarded && DebugFlags.screen != "onboarding") AppStore.finishOnboarding("ln", 20)
         if (DebugFlags.screen in listOf("story", "lesson", "build", "review", "puzzle", "puzzles", "map")) cover = DebugFlags.screen
     }
     val name = cover ?: return
@@ -148,7 +160,7 @@ private fun DebugLaunch() {
 
 @Composable
 fun LandingView() {
-    var auth by remember { mutableStateOf<AuthMode?>(null) }
+    var auth by remember { mutableStateOf(if (DebugFlags.screen == "signup") AuthMode.SIGNUP else null) }
     var story by remember { mutableStateOf(false) }
     var greeting by remember { mutableIntStateOf(0) }
     val appear = remember { Animatable(0f) }
@@ -169,98 +181,129 @@ fun LandingView() {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Color.White).systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("loba", style = displayFont(30), color = Sky)
+    val topBar: @Composable (Modifier) -> Unit = { modifier ->
+        Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "loba", style = displayFont(30), color = Ink,
+                modifier = Modifier.graphicsLayer { rotationZ = -2f }.patch(Paper, radius = 16.dp, lift = 3.dp).padding(horizontal = 14.dp, vertical = 4.dp),
+            )
             Spacer(Modifier.weight(1f))
             UiSwitch()
         }
+    }
 
-        val scene: @Composable () -> Unit = {
-        Box(Modifier.graphicsLayer { val s = 0.85f + 0.15f * appear.value; scaleX = s; scaleY = s; alpha = appear.value.coerceIn(0f, 1f) }) {
-            Box(Modifier.size(290.dp)) {
-                // The sky, the sun and the river, all inside the disc.
-                Box(Modifier.matchParentSize().clip(CircleShape).background(Brush.verticalGradient(listOf(hexColor("cfeafd"), SkyTint, hexColor("fff3d6"))))) {
-                    Box(Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 14.dp).size(118.dp), contentAlignment = Alignment.Center) {
-                        SunRays(Modifier.matchParentSize())
-                        Box(Modifier.size(64.dp).shadow(16.dp, CircleShape, ambientColor = Sun, spotColor = Sun).background(Sun, CircleShape))
+    // Loba arriving by pirogue, an okapi watching from the bank.
+    val scene: @Composable (Dp, Modifier) -> Unit = { height, modifier ->
+        val water = 0.34f
+        BoxWithConstraints(modifier.fillMaxWidth().height(height).clipToBounds(), contentAlignment = Alignment.BottomCenter) {
+            Scenery(Modifier.fillMaxSize(), water = water)
+            KapiView(
+                height = min(170.dp, height * 0.44f),
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = (height * water - 6.dp).coerceAtLeast(0.dp)),
+            )
+            Box(
+                Modifier
+                    .graphicsLayer {
+                        val s = 0.85f + 0.15f * appear.value
+                        scaleX = s; scaleY = s; alpha = appear.value.coerceIn(0f, 1f)
+                        transformOrigin = TransformOrigin(0.5f, 1f)
                     }
-                    DaySky(Modifier.matchParentSize())
-                    River(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(96.dp))
+                    .padding(bottom = height * water * 0.42f)
+                    // To the right of the middle, but never so far that the bow leaves a narrow screen.
+                    .offset(x = min(50.dp, (maxWidth - 250.dp) / 2).coerceAtLeast(0.dp)),
+            ) {
+                Box(Modifier.size(250.dp, 176.dp), contentAlignment = Alignment.BottomCenter) {
+                    Pirogue(Modifier.size(250.dp, 52.dp))
+                    val rock = Modifier.graphicsLayer {
+                        translationY = (-3f * sway).dp.toPx()
+                        rotationZ = -1.5f * sway
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    }
+                    LobaView(Mood.WAVE, 176.dp, modifier = Modifier.offset(y = (-17).dp).then(rock))
+                    Pirogue(Modifier.then(rock).size(250.dp, 52.dp), front = true)
                 }
-                Pirogue(Modifier.align(Alignment.BottomCenter).offset(y = (-46).dp).size(250.dp, 52.dp))
-                val rock = Modifier.graphicsLayer {
-                    translationY = (-3f * sway).dp.toPx()
-                    rotationZ = -1.5f * sway
-                    transformOrigin = TransformOrigin(0.5f, 1f)
-                }
-                LobaView(Mood.WAVE, 180.dp, modifier = Modifier.align(Alignment.Center).offset(y = (-8).dp).then(rock))
-                Pirogue(Modifier.align(Alignment.BottomCenter).offset(y = (-46).dp).then(rock).size(250.dp, 52.dp), front = true)
-            }
-            AnimatedContent(
-                greeting, Modifier.offset(x = (-18).dp, y = 4.dp), label = "greeting",
-                transitionSpec = {
-                    (scaleIn(spring(dampingRatio = 0.55f), initialScale = 0.6f, transformOrigin = TransformOrigin(1f, 1f)) + fadeIn()) togetherWith fadeOut(tween(150))
-                },
-            ) { n ->
-                val g = greetings[n % greetings.size]
-                Bubble {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(g.first, style = displayFont(24), color = SkyShade)
-                        Text(g.second, style = textFont(14), color = Muted)
+                AnimatedContent(
+                    greeting, Modifier.offset(x = 18.dp, y = (-62).dp), label = "greeting",
+                    transitionSpec = {
+                        (scaleIn(spring(dampingRatio = 0.55f), initialScale = 0.6f, transformOrigin = TransformOrigin(1f, 1f)) + fadeIn()) togetherWith fadeOut(tween(150))
+                    },
+                ) { n ->
+                    val g = greetings[n % greetings.size]
+                    Bubble {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(g.first, style = displayFont(24), color = SkyShade)
+                            Text(g.second, style = textFont(14), color = Muted)
+                        }
                     }
                 }
             }
         }
-        }
+    }
 
-        val pitch: @Composable () -> Unit = {
+    val pitch: @Composable () -> Unit = {
         Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(L("Parle enfin la langue de la famille.", "Finally speak the family language."), style = displayFont(32), color = Ink, textAlign = TextAlign.Center)
+            Text(L("Parle enfin la langue de la famille.", "Finally speak the family language."), style = displayFont(30), color = Ink, textAlign = TextAlign.Center)
             Text(
                 L("Les langues du Congo, cinq minutes par jour. Gratuit, sans pub.", "The languages of Congo, five minutes a day. Free, no ads."),
                 style = textFont(17), color = Ink2, textAlign = TextAlign.Center,
             )
         }
-        }
+    }
 
-        val actions: @Composable () -> Unit = {
+    val actions: @Composable () -> Unit = {
         Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 24.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             ChunkyButton(L("Commencer", "Get started")) { auth = AuthMode.SIGNUP }
             ChunkyButton(L("J’ai déjà un compte", "I already have an account"), kind = Chunky.OUTLINE) { auth = AuthMode.LOGIN }
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.tappable { story = true }.heightIn(min = 44.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(18.dp), tint = Ink2)
-                    Text(L("Lire un conte", "Read a folktale"), style = textFont(14, W.BOLD), color = Ink2)
+                    Icon(Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(18.dp), tint = Cocoa)
+                    Text(L("Lire un conte", "Read a folktale"), style = textFont(14, W.BOLD), color = Cocoa)
                 }
                 Box(Modifier.tappable { AppStore.continueAsGuest() }.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
-                    Text(L("Plus tard, sans compte", "Later, without an account"), style = textFont(14, W.BOLD), color = Ink2)
+                    Text(L("Plus tard, sans compte", "Later, without an account"), style = textFont(14, W.BOLD), color = Cocoa)
                 }
             }
-        }
-        }
-
-        val screen = LocalConfiguration.current
-        if (screen.screenWidthDp >= 840 && screen.screenWidthDp > screen.screenHeightDp) {
-            // A tablet held sideways: Loba on the left, the words and the buttons on the right.
-            Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { scene() }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    pitch()
-                    actions()
-                }
-            }
-        } else {
-            Spacer(Modifier.weight(1f).heightIn(min = 12.dp))
-            scene()
-            Spacer(Modifier.weight(1f).heightIn(min = 12.dp))
-            pitch()
-            Spacer(Modifier.weight(1f).heightIn(min = 16.dp))
-            actions()
         }
     }
 
-    auth?.let { mode -> Sheet(onDismiss = { auth = null }) { AuthView(mode, onClose = { auth = null }) } }
+    val screen = LocalConfiguration.current
+    Box(Modifier.fillMaxSize().background(Paper)) {
+        if (screen.screenWidthDp >= 840 && screen.screenWidthDp > screen.screenHeightDp) {
+            // A tablet held sideways: the land is a picture on the left, the words and the buttons on the right.
+            BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding(), contentAlignment = Alignment.Center) {
+                val tall = min(maxHeight * 0.72f, 560.dp)
+                Row(Modifier.widthIn(max = 1100.dp).padding(horizontal = 40.dp), horizontalArrangement = Arrangement.spacedBy(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                    scene(tall, Modifier.weight(1f).clip(RoundedCornerShape(36.dp)))
+                    Column(Modifier.weight(1f).wrapContentWidth().widthIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        topBar(Modifier)
+                        pitch()
+                        actions()
+                    }
+                }
+            }
+        } else {
+            // The land fills the top of the screen; the words are a sheet of paper laid over its foot.
+            Column(Modifier.fillMaxSize()) {
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    // 28dp taller than its place, so the land shows behind the sheet's round corners.
+                    scene(maxHeight + 28.dp, Modifier.wrapContentHeight(Alignment.Top, unbounded = true))
+                    topBar(Modifier.statusBarsPadding().padding(horizontal = 20.dp).padding(top = 6.dp))
+                }
+                Box(Modifier.fillMaxWidth().background(Paper, RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))) {
+                    KubaBand(Modifier.padding(horizontal = 30.dp).offset(y = 8.dp), color = Cocoa, background = Sand, height = 12.dp)
+                    Column(
+                        Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        pitch()
+                        actions()
+                    }
+                }
+            }
+        }
+    }
+
+    auth?.let { mode -> Sheet(onDismiss = { auth = null }, container = Paper) { AuthView(mode, onClose = { auth = null }) } }
     if (story) FullScreenCover(onDismiss = { story = false }) { StoryView(onClose = { story = false }) }
 }
 
@@ -371,14 +414,22 @@ fun AuthView(initial: AuthMode, onClose: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(24.dp),
+        Modifier.fillMaxWidth().background(Paper).verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            LobaView(if (signup) Mood.HAPPY else Mood.WAVE, 92.dp)
-            Bubble(Modifier.padding(bottom = 26.dp)) {
-                Text(if (signup) L("Enchanté !", "Nice to meet you!") else L("Te revoilà !", "Welcome back!"), style = textFont(16, W.BOLD), color = Ink)
+        // A strip of the land, with Loba in front of the forest and an okapi looking on.
+        Box(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+            Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(24.dp))) {
+                Scenery(Modifier.fillMaxSize(), water = 0f)
+                Row(Modifier.align(Alignment.BottomStart).padding(start = 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LobaView(if (signup) Mood.HAPPY else Mood.WAVE, 104.dp)
+                    Bubble(Modifier.padding(bottom = 34.dp)) {
+                        Text(if (signup) L("Enchanté !", "Nice to meet you!") else L("Te revoilà !", "Welcome back!"), style = textFont(16, W.BOLD), color = Ink)
+                    }
+                }
+                KapiView(height = 112.dp, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 6.dp))
             }
+            KubaBand(Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp).offset(y = 5.dp), color = Cocoa, background = Sand, height = 10.dp)
         }
         Text(if (signup) L("Crée ton compte", "Create your account") else L("Connexion", "Sign in"), style = displayFont(30), color = Ink)
         Text(
@@ -515,20 +566,20 @@ fun OnboardingView() {
     var goal by remember { mutableIntStateOf(AppStore.state.goal) }
     val ui = AppStore.state.ui
 
-    Column(Modifier.fillMaxSize().background(Color.White).systemBarsPadding().readable()) {
+    Column(Modifier.fillMaxSize().raffiaGround().systemBarsPadding().readable()) {
         Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (step == 1) {
                 Box(Modifier.size(44.dp).tappable { step = 0 }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.ChevronLeft, L("Retour", "Back"), Modifier.size(28.dp), tint = Muted)
                 }
             }
-            Meter(if (step == 0) 0.5 else 1.0, Modifier.weight(1f), color = Sky, height = 14.dp)
+            LessonTrail(solved = step + 1, total = 3, combo = 0, stumbled = false, last = step == 1, modifier = Modifier.weight(1f))
             UiSwitch()
         }
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                LobaView(if (step == 0) Mood.WAVE else Mood.THINK, 96.dp)
+                FriendView(if (step == 0) Clip.BonoboWelcome else Clip.PangolinThinking, 104.dp, pause = 0.8)
                 Bubble(Modifier.padding(bottom = 24.dp)) {
                     Text(
                         if (step == 0) L("Quelle langue veux-tu apprendre ?", "Which language do you want to learn?") else L("Combien veux-tu apprendre par jour ?", "How much do you want to learn each day?"),

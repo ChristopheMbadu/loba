@@ -1,0 +1,4 @@
+<resources>
+    <!-- The cream the launch animation is painted on: the window shows it before the first frame. -->
+    <color name="splash_ground">#FBF3E5</color>
+</resources>

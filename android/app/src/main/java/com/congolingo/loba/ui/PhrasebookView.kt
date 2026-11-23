@@ -77,7 +77,7 @@ fun PhrasebookView(key: String, onClose: () -> Unit) {
         Notebook.write(key, next)
     }
 
-    Column(Modifier.fillMaxWidth().imePadding()) {
+    Column(Modifier.fillMaxWidth().raffiaGround().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(L("Mon carnet", "My phrasebook"), Modifier.weight(1f), style = displayFont(26), color = Ink)
             PhrasebookLink(L("Terminé", "Done"), Modifier.padding(horizontal = 12.dp), W.BOLD, onClose)

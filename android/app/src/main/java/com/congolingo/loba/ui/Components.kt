@@ -63,6 +63,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -237,7 +238,8 @@ fun Art(name: String, size: Dp = 32.dp, modifier: Modifier = Modifier) {
 /** A band of Kuba cloth: the diamond pattern woven in the Kasaï. */
 @Composable
 fun KubaBand(modifier: Modifier = Modifier, color: Color = Cocoa, background: Color = Sand, height: Dp = 16.dp) {
-    Canvas(modifier.fillMaxWidth().height(height).clearAndSetSemantics {}) {
+    // Clipped: the first and last diamonds start outside the band.
+    Canvas(modifier.fillMaxWidth().height(height).clipToBounds().clearAndSetSemantics {}) {
         drawRect(background)
         val h = size.height
         val w = h * 2
@@ -314,22 +316,24 @@ fun LangBadge(code: String, color: Color = Sky, modifier: Modifier = Modifier) {
 fun StatsBar(modifier: Modifier = Modifier) {
     val s = AppStore.state
     val streak = Rules.visibleStreak(s, AppStore.today)
-    Row(
-        modifier.fillMaxWidth().background(Color.White)
-            .drawBehind { drawRect(Line, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }
-            .padding(horizontal = 20.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
-    ) {
-        LangBadge(s.lang, hexColor(AppStore.language?.color ?: "1c9bef"))
-        Stat(if (streak > 0) "flame" else "flameOff", "$streak", if (streak > 0) SunShade else Muted)
-        Stat("gem", "${s.gems}", Sky)
-        Stat(if (s.hearts > 0) "heart" else "heartOff", "${s.hearts}", Coral)
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Surface)
-            .tappable { Music.toggleMute() }, contentAlignment = Alignment.Center) {
-            Icon(if (Music.mutedAll) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
-                contentDescription = if (Music.mutedAll) L("Activer le son", "Unmute audio") else L("Couper le son", "Mute audio"),
-                tint = if (Music.mutedAll) Muted else Sky, modifier = Modifier.size(21.dp))
+    // On paper, with a thin band of Kuba cloth along its lower edge.
+    Box(modifier.fillMaxWidth().background(Paper)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 11.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LangBadge(s.lang, hexColor(AppStore.language?.color ?: "1c9bef"))
+            Stat(if (streak > 0) "flame" else "flameOff", "$streak", if (streak > 0) SunShade else Muted)
+            Stat("gem", "${s.gems}", Sky)
+            Stat(if (s.hearts > 0) "heart" else "heartOff", "${s.hearts}", Coral)
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Color.White)
+                .tappable { Music.toggleMute() }, contentAlignment = Alignment.Center) {
+                Icon(if (Music.mutedAll) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                    contentDescription = if (Music.mutedAll) L("Activer le son", "Unmute audio") else L("Couper le son", "Mute audio"),
+                    tint = if (Music.mutedAll) Muted else Sky, modifier = Modifier.size(21.dp))
+            }
         }
+        KubaBand(Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = 0.9f }, color = Cocoa, background = Sand, height = 8.dp)
     }
 }
 
@@ -429,10 +433,10 @@ fun MusicToggle(modifier: Modifier = Modifier, size: Dp = 42.dp) {
 
 // MARK: - Text fields
 
-/** `.fieldStyle()` on iOS: the sand-coloured box around a text field. */
+/** `.fieldStyle()` on iOS: the white box, edged in cocoa, around a text field. */
 fun Modifier.fieldStyle(): Modifier {
     val shape = RoundedCornerShape(14.dp)
-    return clip(shape).background(Surface).border(2.dp, Line, shape).padding(14.dp)
+    return clip(shape).background(Color.White).border(2.dp, Cocoa.copy(alpha = 0.28f), shape).padding(14.dp)
 }
 
 @Composable
@@ -513,12 +517,12 @@ fun CoverStack(content: @Composable () -> Unit) {
     }
 }
 
-/** `.sheet` on iOS: a panel that slides up over the screen and can be dragged away. */
+/** `.sheet` on iOS: a panel that slides up over the screen and can be dragged away. `container` is what it is made of: white, or paper. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(onDismiss: () -> Unit, expanded: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+fun Sheet(onDismiss: () -> Unit, expanded: Boolean = true, container: Color = Color.White, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = expanded),
-        containerColor = Color.White, contentColor = Ink, content = content,
+        containerColor = container, contentColor = Ink, content = content,
     )
 }

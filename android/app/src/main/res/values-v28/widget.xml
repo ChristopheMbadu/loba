@@ -1,0 +1,15 @@
+<resources>
+    <!-- Fredoka for the number and Kapi's word, Nunito for the rest: the app's variable fonts at the app's weights. -->
+    <style name="WidgetFontDisplay">
+        <item name="android:fontFamily">@font/fredoka</item>
+        <item name="android:fontVariationSettings">\'wght\' 650</item>
+    </style>
+    <style name="WidgetFontText">
+        <item name="android:fontFamily">@font/nunito</item>
+        <item name="android:fontVariationSettings">\'wght\' 700</item>
+    </style>
+    <style name="WidgetFontHeavy">
+        <item name="android:fontFamily">@font/nunito</item>
+        <item name="android:fontVariationSettings">\'wght\' 850</item>
+    </style>
+</resources>
