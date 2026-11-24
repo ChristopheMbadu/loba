@@ -11,7 +11,7 @@
         <scale android:scaleWidth="100%">
             <shape android:shape="rectangle">
                 <corners android:radius="4dp" />
-                <solid android:color="@color/w_leaf" />
+                <solid android:color="#287349" />
             </shape>
         </scale>
     </item>

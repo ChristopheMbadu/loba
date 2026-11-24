@@ -192,7 +192,7 @@ private fun MagazineCover(page: MagazinePage, ui: UiLang) {
                     dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
             }
         }
-        Text("LOBA • EXPLORER", style = textFont(10, W.HEAVY).copy(letterSpacing = 1.sp), color = Ink,
+        Text("CONGOLINGO • EXPLORER", style = textFont(10, W.HEAVY).copy(letterSpacing = 1.sp), color = Ink,
             modifier = Modifier.padding(12.dp).background(Color.White.copy(alpha = 0.94f), RoundedCornerShape(30.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
     }
 }

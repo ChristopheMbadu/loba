@@ -185,14 +185,17 @@ fun SunRays(modifier: Modifier = Modifier) {
     }
 }
 
-/** Today's goal as a ring that fills, with the count inside. */
+/**
+ * Today's goal as a ring that fills, with the count inside.
+ * @param track the unfilled part of the ring: pale on a coloured ground, a paper line on white.
+ */
 @Composable
-fun GoalRing(value: Double, size: Dp = 58.dp, modifier: Modifier = Modifier) {
+fun GoalRing(value: Double, size: Dp = 58.dp, modifier: Modifier = Modifier, track: Color = Color.White.copy(alpha = 0.28f)) {
     // spring(duration: 0.8, bounce: 0.3)
     val shown by animateFloatAsState(value.toFloat().coerceIn(0f, 1f), spring(dampingRatio = 0.7f, stiffness = 62f), label = "goal")
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
-            drawCircle(Color.White.copy(alpha = 0.28f), this.size.minDimension / 2, style = Stroke(8.dp.toPx()))
+            drawCircle(track, this.size.minDimension / 2, style = Stroke(8.dp.toPx()))
             if (value > 0 || shown > 0.001f) {
                 drawArc(
                     Sun, -90f, 360f * max(0.001f, shown.coerceIn(0f, 1f)), useCenter = false,

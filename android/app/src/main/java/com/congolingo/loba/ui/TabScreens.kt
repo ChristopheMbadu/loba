@@ -106,12 +106,11 @@ private fun TileCard(art: String, tint: Color, title: String, text: String, enab
 @Composable
 fun PracticeView() {
     var mode by remember { mutableStateOf<PracticeMode?>(null) }
-    var story by remember { mutableStateOf(false) }
     var puzzle by remember { mutableStateOf(false) }
     var guessing by remember { mutableStateOf(false) }
     var phrasebook by remember { mutableStateOf(false) }
     var map by remember { mutableStateOf(false) }
-    var songs by remember { mutableStateOf(false) }
+    var basics by remember { mutableStateOf(false) }
 
     val s = AppStore.state
     val pool = Rules.unlockedWords(s, AppStore.units)
@@ -120,10 +119,13 @@ fun PracticeView() {
     val listen = s.voice && pool.count { it.audio != null } >= 4
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readable(720.dp).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         PageHead(L("Pratique", "Practice"), L("La pratique ne coûte jamais de cœurs. Les mots ratés reviennent plus souvent.", "Practice never costs hearts. Words you miss come back more often.")) { OkapiView(OkapiMood.IDLE, 78.dp) }
-        TileCard(
-            "headphones", SunTint, L("Le jardin des chansons", "The Song Garden"),
-            L("Écoute, danse et retrouve les chansons de chez nous.", "Listen, dance and discover the songs we grew up with."),
-        ) { songs = true }
+        Tile(onClick = { basics = true }) {
+            Box(Modifier.size(68.dp).background(SkyTint, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) { Text("123", style = displayFont(24), color = SkyShade) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(L("Mituya na langi · Compter et colorer", "Mituya na langi · Count and colour"), style = textFont(19, W.HEAVY), color = Ink)
+                Text(L("Les nombres jusqu’à 99 et les couleurs, pas à pas.", "Numbers up to 99 and the colours, step by step."), style = textFont(15), color = Muted)
+            }
+        }
         TileCard(
             "cards", LeafTint, L("Révision intelligente", "Smart review"),
             if (seen) L("$due mots à revoir aujourd’hui", "$due words to review today") else L("Termine une leçon pour débloquer la révision.", "Finish a lesson to unlock review."),
@@ -153,15 +155,10 @@ fun PracticeView() {
                 Text(L("Remets les 26 provinces à leur place et découvre le pays.", "Put the 26 provinces back in place and discover the country."), style = textFont(15), color = Muted)
             }
         }
-        TileCard(
-            "book", SunTint, L("Masapo · Contes du Congo", "Masapo · Tales of Congo"),
-            L("Un conte illustré, avec des mots de ta langue.", "An illustrated folktale with words from your language."),
-        ) { story = true }
     }
 
     mode?.let { m -> FullScreenCover(onDismiss = { mode = null }) { LessonView(LessonMode.Practice(m), onClose = { mode = null }) } }
-    if (songs) FullScreenCover(onDismiss = { songs = false }) { SongGarden(onClose = { songs = false }) }
-    if (story) FullScreenCover(onDismiss = { story = false }) { StoryView(onClose = { story = false }) }
+    if (basics) FullScreenCover(onDismiss = { basics = false }) { BasicsGame(onClose = { basics = false }) }
     if (puzzle) FullScreenCover(onDismiss = { puzzle = false }) { PuzzleHub(onClose = { puzzle = false }) }
     if (guessing) {
         FullScreenCover(onDismiss = { guessing = false }) {
@@ -315,10 +312,10 @@ fun ProfileView() {
             }
             ToggleRow(L("Effets sonores", "Sound effects"), s.sound) { AppStore.toggleSound() }
             ToggleRow(L("Couper tous les sons", "Mute all audio"), Music.mutedAll) { Music.toggleMute() }
-            SettingRow(L("Ambiance musicale", "Music style"), sub = L("Chansons de chez nous ou mélodies sans paroles.", "Songs from home or tunes without vocals.")) {
-                PickerMenu(Music.style, listOf("traditional" to L("Traditionnelles", "Traditional songs"), "instrumental" to L("Instrumentales", "Game instrumentals"))) { Music.chooseStyle(it) }
+            SettingRow(L("Ambiance musicale", "Music style"), sub = L("Rumba congolaise ou mélodies sans paroles.", "Congolese rumba or tunes without vocals.")) {
+                PickerMenu(Music.style, listOf("groove" to L("Rumba", "Rumba"), "instrumental" to L("Instrumentales", "Game instrumentals"))) { Music.chooseStyle(it) }
             }
-            ToggleRow(L("Musique (fond et chansons)", "Music (background & songs)"), Music.enabled) { Music.toggle() }
+            ToggleRow(L("Ambiance sonore", "Background audio"), Music.enabled) { Music.toggle() }
             ToggleRow(L("Enregistrements audio", "Audio recordings"), s.voice) { AppStore.toggleVoice() }
             ToggleRow(L("Rappel du soir (19 h)", "Evening reminder (7 pm)"), reminder) { scope.launch { reminder = Reminder.set(!reminder) } }
             // Android only: the home screen places the widget itself, where it allows an app to ask.

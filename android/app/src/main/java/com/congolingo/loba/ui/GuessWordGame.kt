@@ -8,6 +8,11 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.key
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +37,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Redo
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -136,11 +141,11 @@ fun GuessWordGame(words: List<Word>, ui: UiLang, notebook: String, onClose: () -
         feedback = correct
         if (correct) {
             scored += 1
-            Sfx.play(Sfx.Cue.CORRECT)
+            Sfx.play(Sfx.Cue.CORRECT, scored.coerceAtMost(5))
             Haptic.success()
         } else {
             missed = missed + word
-            Sfx.play(Sfx.Cue.TICK)
+            Sfx.play(Sfx.Cue.WHOOSH)
             Haptic.thud()
         }
     }
@@ -218,9 +223,9 @@ fun GuessWordGame(words: List<Word>, ui: UiLang, notebook: String, onClose: () -
     LaunchedEffect(active && horizontal) {
         if (!active || !horizontal) return@LaunchedEffect
         while (phase == GuessPhase.COUNTDOWN) {
-            Sfx.play(Sfx.Cue.TICK)
-            delay(1000)
-            if (count > 1) count -= 1 else { Sfx.play(Sfx.Cue.POP); phase = GuessPhase.PLAYING }
+            if (count == 0) Sfx.play(Sfx.Cue.COIN) else Sfx.play(Sfx.Cue.TILE, 3 - count)
+            delay(if (count == 0) 450L else 1000L)
+            if (count == 0) phase = GuessPhase.PLAYING else count -= 1
         }
         while (phase == GuessPhase.PLAYING) {
             delay(1000)
@@ -302,13 +307,20 @@ fun GuessWordGame(words: List<Word>, ui: UiLang, notebook: String, onClose: () -
                 }
                 GuessPhase.COUNTDOWN -> {
                     Text(L("Prêt ?", "Ready?"), style = displayFont(24), color = fg)
-                    Text("$count", style = displayFont(64).copy(fontFeatureSettings = "tnum"), color = fg)
+                    key(count) {
+                        GuessBeat {
+                            Text(if (count == 0) L("Partez !", "Go!") else "$count",
+                                style = displayFont(if (count == 0) 28 else 58), color = fg)
+                        }
+                    }
                 }
                 GuessPhase.PLAYING -> {
                     val word = deck.getOrNull(index)
                     if (word != null && shown != null) {
-                        Icon(if (shown) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel, null, Modifier.size(64.dp), tint = fg)
-                        Text(if (shown) L("Trouvé !", "Got it!") else L("Raté !", "Missed!"), style = displayFont(46), color = fg, textAlign = TextAlign.Center)
+                        GuessBeat(direction = if (shown) 1f else -1f) {
+                            Icon(if (shown) Icons.Rounded.CheckCircle else Icons.Rounded.Redo, null, Modifier.size(44.dp), tint = fg)
+                        }
+                        Text(if (shown) L("Trouvé !", "Got it!") else L("Passé !", "Passed!"), style = displayFont(46), color = fg, textAlign = TextAlign.Center)
                         Text(word.term, style = textFont(20, W.HEAVY), color = fg, textAlign = TextAlign.Center)
                     } else if (word != null) {
                         Column(
@@ -387,5 +399,24 @@ private fun GuessDeckPicker(options: List<String>, selected: Int, onSelect: (Int
                 contentAlignment = Alignment.Center,
             ) { Text(label, style = textFont(14, if (i == selected) W.HEAVY else W.SEMIBOLD), color = if (i == selected) Ink else Ink2, textAlign = TextAlign.Center) }
         }
+    }
+}
+
+@Composable
+private fun GuessBeat(direction: Float = 0f, content: @Composable () -> Unit) {
+    val progress = remember { Animatable(if (Motion.still) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!Motion.still) progress.animateTo(1f, tween(durationMillis = 360))
+    }
+    Box(Modifier.size(94.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            scaleX = 0.72f + 0.28f * progress.value
+            scaleY = scaleX
+        }.border(3.dp, Sun.copy(alpha = 0.6f), CircleShape))
+        Box(Modifier.graphicsLayer {
+            scaleX = 0.7f + 0.3f * progress.value
+            scaleY = scaleX
+            rotationX = direction * 55f * (1f - progress.value)
+        }) { content() }
     }
 }

@@ -328,18 +328,25 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
     }
 
     if (confirmQuit) {
-        AlertDialog(
-            onDismissRequest = { confirmQuit = false },
-            containerColor = Color.White,
-            title = { Text(L("Faire une pause ?", "Pause your lesson?"), style = displayFont(21), color = Ink) },
-            text = { Text(L("Reviens à cette leçon pour reprendre au même endroit sur cet appareil.", "Open this lesson again to continue where you left off on this device."), style = textFont(16), color = Ink2) },
-            confirmButton = {
-                TextButton(onClick = { confirmQuit = false }) { Text(L("Continuer à apprendre", "Keep learning"), style = textFont(16, W.HEAVY), color = Sky) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmQuit = false; saveDraft(); onClose() }) { Text(L("Enregistrer et quitter", "Save and leave"), style = textFont(16, W.HEAVY), color = Sky) }
-            },
-        )
+        androidx.compose.ui.window.Dialog(onDismissRequest = { confirmQuit = false }) {
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy((-8).dp)) {
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(drawableId("exit-kapi")), null,
+                    Modifier.height(102.dp).zIndex(1f))
+                Column(Modifier.fillMaxWidth().background(Paper, RoundedCornerShape(26.dp)).padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(L("Quitter cette leçon ?", "Leave this lesson?"), style = displayFont(26), color = Cocoa, textAlign = TextAlign.Center)
+                    KubaBand(height = 12.dp)
+                    ChunkyButton(L("Continuer à jouer", "Keep playing")) { confirmQuit = false }
+                    ChunkyButton(L("Quitter la leçon", "Leave lesson"), kind = Chunky.OUTLINE) {
+                        confirmQuit = false
+                        saveDraft()
+                        onClose()
+                    }
+                }
+            }
+        }
     }
     if (outOfHearts) {
         // Like the iOS alert, it only goes away with one of its buttons.
@@ -526,7 +533,7 @@ private fun Title(text: String) = Text(text, style = displayFont(25), color = In
 private fun Prompt(text: String, word: Word?) {
     LaunchedEffect(word) { word?.let { Voice.say(it, automatic = true) } }
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-        LobaView(mood = if (word == null) Mood.IDLE else Mood.WAVE, size = 84.dp)
+        KapiView(height = 84.dp)
         Bubble(Modifier.weight(1f, fill = false).tappable(enabled = word != null) { word?.let { Voice.say(it) } }) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (word != null && word.audio != null) Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(22.dp), tint = Sky)
@@ -750,7 +757,7 @@ private fun CompleteView(reward: Rules.Reward, accuracy: Int, combo: Int, practi
                 // The end of the trail: the okapi has reached the chest.
                 Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp), verticalAlignment = Alignment.Bottom) {
                     OkapiView(OkapiMood.CHEER, 164.dp, Modifier.graphicsLayer { translationX = -60.dp.toPx() * (1f - pop) })
-                    Art("chestOpen", 84.dp, Modifier.zIndex(1f).offset(x = (-12).dp).padding(bottom = 6.dp).graphicsLayer {
+                    GoldenChest(true, true, 84.dp, Modifier.zIndex(1f).offset(x = (-12).dp).padding(bottom = 6.dp).graphicsLayer {
                         transformOrigin = TransformOrigin(0.5f, 1f); val k = (0.4f + 0.6f * pop).coerceAtLeast(0f); scaleX = k; scaleY = k
                     })
                     // The elephant trumpets for a lesson finished; it faces the chest from the other side.

@@ -14,9 +14,8 @@ import androidx.compose.runtime.setValue
 import com.congolingo.loba.R
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import kotlinx.coroutines.launch
 
-/** Loba's sounds: the same likembe, ngoma and shaker cues as the website, recorded from its synthesizer. */
+/** Bundled interface and game cues for CongoLingo. */
 object Sfx {
     enum class Cue {
         TAP, POP, WHOOSH, WRONG, HEART, COIN, CHEST, TICK, COMPLETE, STREAK, SPLASH, CALL, DRUM, SHAKER,
@@ -81,22 +80,18 @@ object Music {
     var on by mutableStateOf(true)
         private set
     var mutedAll by mutableStateOf(Prefs.store.getBoolean("loba-mute-all", false)); private set
-    var style by mutableStateOf(Prefs.store.getString("loba-music-style", "traditional") ?: "traditional"); private set
+    var style by mutableStateOf(if (Prefs.store.getString("loba-music-style", null) == "instrumental") "instrumental" else "groove"); private set
     private val instrumentals = listOf("game-music-1", "game-music-2", "game-music-3")
-    private val playlist get() = if (style == "instrumental") instrumentals else tracks
+    private val playlist get() = if (style == "instrumental") instrumentals else listOf("kapi-river-groove")
     private var loaded = false
     private var player: MediaPlayer? = null
     private var ready = false
     private var games = 0
     private var front = true
     private var speaking = false
-    private var inLibrary = false
     private var interrupted = false
-    private var tracks = listOf<String>()
     private val remaining = mutableListOf<String>()
     private var current = Prefs.store.getString("loba-last-background-song", "") ?: ""
-    private var fetched = 0L
-    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
     private val audioManager by lazy { appContext.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager }
     private val focus by lazy {
         android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
@@ -111,24 +106,7 @@ object Music {
         loaded = true
         on = Prefs.store.getBoolean(key, true)
     }
-    private fun wanted() = on && !mutedAll && front && !inLibrary && !speaking && !interrupted
-    private fun refresh() {
-        if (System.currentTimeMillis() - fetched < 60_000) return
-        fetched = System.currentTimeMillis()
-        scope.launch {
-            val data = Api.fetch(Api.url("/api/v1/music")) ?: return@launch
-            try {
-                val rows = org.json.JSONObject(String(data, Charsets.UTF_8)).getJSONArray("tracks")
-                tracks = (0 until rows.length()).mapNotNull { index ->
-                    rows.getJSONObject(index).optString("id").takeIf { it.matches(Regex("[0-9a-f-]{36}")) }
-                }
-                if (style != "traditional") return@launch
-                remaining.clear()
-                if (current !in tracks) release()
-                sync()
-            } catch (_: Exception) { /* Learning still works without music. */ }
-        }
-    }
+    private fun wanted() = on && !mutedAll && front && !speaking && !interrupted
     private fun release() {
         try { player?.release() } catch (_: Exception) {}
         player = null; ready = false
@@ -147,9 +125,7 @@ object Music {
             player = p
             p.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             p.setVolume(0.16f, 0.16f)
-            if (style == "instrumental") {
-                appContext.assets.openFd("music/$current.wav").use { p.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
-            } else p.setDataSource(Api.url("/api/v1/music/$current"))
+            appContext.assets.openFd("music/$current.wav").use { p.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
             p.setOnPreparedListener { if (player === it) { ready = true; sync() } }
             p.setOnCompletionListener { if (player === it) next() }
             p.setOnErrorListener { mp, _, _ -> if (player === mp) release(); true }
@@ -169,58 +145,65 @@ object Music {
         } catch (_: Exception) { release() }
     }
     val enabled: Boolean get() { load(); return on }
-    fun toggle() { load(); on = !on; interrupted = false; Prefs.store.edit().putBoolean(key,on).apply(); if (!on) SongLibrary.shared.pause(); if(on)refresh(); sync() }
+    fun toggle() { load(); on = !on; interrupted = false; Prefs.store.edit().putBoolean(key,on).apply(); sync() }
     fun toggleMute() {
         mutedAll = !mutedAll; Prefs.store.edit().putBoolean("loba-mute-all", mutedAll).apply()
-        if (mutedAll) { Sfx.stopAll(); Voice.stop(); SongLibrary.shared.pause() }
+        if (mutedAll) { Sfx.stopAll(); Voice.stop() }
         sync()
     }
     fun chooseStyle(value: String) {
-        if (value !in listOf("traditional", "instrumental") || value == style) return
+        if (value !in listOf("groove", "instrumental") || value == style) return
         style = value; Prefs.store.edit().putString("loba-music-style", value).apply()
-        SongLibrary.shared.pause(); inLibrary = false; release(); remaining.clear(); interrupted = false
-        if (value == "traditional") refresh()
+        release(); remaining.clear(); interrupted = false
         sync()
     }
-    fun enter() { games += 1; refresh(); sync() }
+    fun enter() { games += 1; sync() }
     fun leave() { games = maxOf(0,games-1); sync() }
     fun foreground(now: Boolean) {
-        if (now && !front && !inLibrary) { release(); remaining.clear() }
-        front = now; SongLibrary.shared.foreground(now)
-        if(now)refresh(); sync()
+        if (now && !front) { release(); remaining.clear() }
+        front = now
+        sync()
     }
-    fun library(now: Boolean) { inLibrary = now; sync() }
-    fun voice(now: Boolean) { speaking = now; SongLibrary.shared.voice(now); sync() }
+    fun voice(now: Boolean) { speaking = now; sync() }
 }
 
 /** A teacher's recording of a word. */
 object Voice {
     private var player: MediaPlayer? = null
 
-    fun say(word: Word, automatic: Boolean = false) {
+    private var didFinish: ((Boolean) -> Unit)? = null
+
+    fun say(word: Word, automatic: Boolean = false, finished: ((Boolean) -> Unit)? = null) {
         val id = word.audio
-        if (Music.mutedAll || (automatic && !AppStore.state.voice) || id == null) return
+        if (Music.mutedAll || (automatic && !AppStore.state.voice) || id == null) {
+            finished?.invoke(false)
+            return
+        }
         stop()
+        didFinish = finished
         Music.voice(true)
         try {
-            player = MediaPlayer().apply {
-                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                setDataSource(Api.audioURL(id))
-                setOnPreparedListener { it.start() }
-                setOnCompletionListener { it.release(); if (player === it) { player = null; Music.voice(false) } }
-                setOnErrorListener { mp, _, _ -> mp.release(); if (player === mp) { player = null; Music.voice(false) }; true }
-                prepareAsync()
-            }
-        } catch (_: Exception) {
-            player = null
-            Music.voice(false)
-        }
+            val mp = MediaPlayer()
+            player = mp
+            mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            mp.setDataSource(Api.audioURL(id))
+            mp.setOnPreparedListener { if (player === it) it.start() }
+            mp.setOnCompletionListener { if (player === it) finish(true) }
+            mp.setOnErrorListener { source, _, _ -> if (player === source) stop(); true }
+            mp.prepareAsync()
+        } catch (_: Exception) { stop() }
     }
 
-    fun stop() {
-        try { player?.release() } catch (_: Exception) {}
+    fun stop() = finish(false)
+
+    private fun finish(heard: Boolean) {
+        val mp = player
         player = null
+        mp?.release()
         Music.voice(false)
+        val callback = didFinish
+        didFinish = null
+        callback?.invoke(heard)
     }
 }
 

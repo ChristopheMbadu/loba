@@ -167,8 +167,8 @@ fun Modifier.patch(fill: Color = Color.White, radius: Dp = 22.dp, thread: Color 
 fun Modifier.raffiaGround(): Modifier = this.drawBehind {
     drawRect(Paper)
     val step = 7.dp.toPx()
-    val rows = Cocoa.copy(alpha = 0.045f)
-    val columns = Cocoa.copy(alpha = 0.03f)
+    val rows = Cocoa.copy(alpha = 0.028f)
+    val columns = Cocoa.copy(alpha = 0.018f)
     var y = 0f
     while (y <= size.height) { drawLine(rows, Offset(0f, y), Offset(size.width, y), 1.dp.toPx()); y += step }
     var x = 0f

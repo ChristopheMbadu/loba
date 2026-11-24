@@ -309,7 +309,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : Worker(contex
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val notification = NotificationCompat.Builder(context, Reminder.channel)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(L("Loba t’attend !", "Loba is waiting!"))
+            .setContentTitle(L("Kapi t’attend !", "Kapi is waiting!"))
             .setContentText(L("Cinq minutes suffisent pour garder ta série.", "Five minutes is enough to keep your streak."))
             .setAutoCancel(true)
             .setContentIntent(open?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) })

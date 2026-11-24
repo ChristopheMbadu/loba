@@ -619,7 +619,7 @@ private fun PuzzleDone(puzzle: Puzzle, stars: Int, reward: Rules.Reward, next: L
                     SunRays(Modifier.requiredSize(280.dp).alpha(0.5f))
                     Row(horizontalArrangement = Arrangement.spacedBy((-4).dp), verticalAlignment = Alignment.Bottom) {
                         OkapiView(OkapiMood.CHEER, 150.dp)
-                        Art("chestOpen", 70.dp, Modifier.padding(bottom = 4.dp))
+                        GoldenChest(true, true, 70.dp, Modifier.padding(bottom = 4.dp))
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

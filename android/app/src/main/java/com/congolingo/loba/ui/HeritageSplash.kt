@@ -32,7 +32,7 @@ val SplashGround = Color(0xFFFBF3E5)
  * The launch screen: Kapi's hello. Three okapi stripes part, Kapi peeks out, leaps, lands, and the name
  * settles under it with a "Mbote!". The animation is the app's own (`assets/kapi-splash`); it plays once
  * and rests on its last frame until the app is ready. With motion off it shows the last frame straight away.
- * [onReady] is called once the name has settled (the animation's own "ready" mark, three quarters through).
+ * [onReady] is called one second after the name settles at the animation's "ready" mark.
  */
 @Composable
 fun SplashView(onReady: () -> Unit = {}) {
@@ -52,7 +52,13 @@ fun SplashView(onReady: () -> Unit = {}) {
             val progress by animateLottieCompositionAsState(composition, isPlaying = !Motion.still, iterations = 1)
             val settled = progress >= 0.75f
             LaunchedEffect(settled, composition != null) {
-                if (settled) onReady() else if (Motion.still && composition != null) { delay(1500); onReady() }
+                if (Motion.still && composition != null) {
+                    delay(2500)
+                    onReady()
+                } else if (settled) {
+                    delay(1000)
+                    onReady()
+                }
             }
             LottieAnimation(
                 composition, progress = { if (Motion.still) 1f else progress },

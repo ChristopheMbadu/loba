@@ -8,6 +8,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.Crossfade
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,7 +79,6 @@ fun LessonTrail(solved: Int, total: Int, combo: Int, stumbled: Boolean, last: Bo
         delay(if (hot) 650 else 900)
         walking = false
     }
-    val bob by rememberInfiniteTransition(label = "chest").animateFloat(0f, 1f, infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "bob")
     val okapi = 62.dp
     val chest = 40.dp
     val description = L("Progression de la leçon : $solved sur $total", "Lesson progress: $solved of $total")
@@ -109,12 +114,7 @@ fun LessonTrail(solved: Int, total: Int, combo: Int, stumbled: Boolean, last: Bo
                 drawPath(d, if (done) Color.White else Cocoa.copy(alpha = 0.45f), style = Stroke(1.5.dp.toPx()))
             }
         }
-        Art(
-            if (last) "chestOpen" else "chest", chest,
-            Modifier.align(Alignment.BottomEnd).graphicsLayer {
-                if (last) { transformOrigin = TransformOrigin(0.5f, 1f); rotationZ = -6f; translationY = -4.dp.toPx() * bob }
-            },
-        )
+        GoldenChest(last, last, chest, Modifier.align(Alignment.BottomEnd))
         OkapiView(
             if (stumbled) OkapiMood.SAD else if (walking) (if (hot) OkapiMood.RUN else OkapiMood.WALK) else OkapiMood.IDLE, okapi,
             Modifier.align(Alignment.BottomStart).offset(x = x - okapi / 2, y = 1.dp),
@@ -242,4 +242,26 @@ fun DiamondBadge(text: String, color: Color = Cocoa, filled: Boolean = false, mo
         },
         contentAlignment = Alignment.Center,
     ) { Text(text, style = textFont(14, W.HEAVY), color = if (filled) Color.White else color) }
+}
+
+@Composable
+fun GoldenChest(open: Boolean, animateOpening: Boolean, size: Dp, modifier: Modifier = Modifier, locked: Boolean = false) {
+    val moving = open && animateOpening && !Motion.still
+    var phase by remember(moving) { mutableStateOf(0) }
+    LaunchedEffect(moving) {
+        if (moving) {
+            delay(180)
+            phase = 1
+            delay(300)
+            phase = 2
+        }
+    }
+    val frame = if (!open) 0 else if (moving) phase else 2
+    Box(modifier.size(size)) {
+        Crossfade(frame, animationSpec = tween(if (moving) 230 else 0), label = "Opening chest") { step ->
+            Art(listOf("chest", "chestUnlock", "chestOpen")[step], size)
+        }
+        if (locked) Icon(Icons.Rounded.Lock, null, Modifier.align(Alignment.BottomEnd)
+            .background(Cocoa, CircleShape).padding(4.dp).size(size * 0.18f), tint = Color.White)
+    }
 }

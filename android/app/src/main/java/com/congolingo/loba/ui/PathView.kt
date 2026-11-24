@@ -16,6 +16,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.congolingo.loba.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,6 +63,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -74,7 +80,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -86,7 +91,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -121,6 +125,8 @@ import com.congolingo.loba.core.Sfx
 import com.congolingo.loba.core.Voice
 import com.congolingo.loba.core.lessonsPerUnit
 import kotlinx.coroutines.delay
+import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
@@ -233,21 +239,24 @@ fun PathView() {
     // The today card is the first row, so unit i is row i + 1.
     LaunchedEffect(Unit) { if (current > 0 && current < units.size) list.scrollToItem(current + 1) }
 
-    LazyColumn(Modifier.fillMaxSize().readable(), state = list) {
-        item(key = "loba-today") { TodayCard() }
-        itemsIndexed(units, key = { _, unit -> unit.id }) { i, unit ->
-            UnitSection(
-                unit = unit, number = i + 1, colors = unitColors[i % unitColors.size], unlocked = Rules.unitUnlocked(s, units, i),
-                isCurrent = i == current, flip = i % 2 != 0, guide = { guide = unit },
-            ) { index -> picked = LessonTarget(unit, index) }
-        }
-        item(key = "loba-end") {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                KubaBand(Modifier.padding(top = 8.dp))
-                Text(
-                    L("D’autres unités arrivent bientôt.", "More units are on their way."), style = textFont(15), color = Muted,
-                    textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp),
-                )
+    Box(Modifier.fillMaxSize()) {
+        HomeRiverBackground()
+        LazyColumn(Modifier.fillMaxSize().readable(), state = list) {
+            item(key = "loba-today") { TodayCard() }
+            itemsIndexed(units, key = { _, unit -> unit.id }) { i, unit ->
+                UnitSection(
+                    unit = unit, number = i + 1, colors = unitColors[i % unitColors.size], unlocked = Rules.unitUnlocked(s, units, i),
+                    isCurrent = i == current, flip = i % 2 != 0, guide = { guide = unit },
+                ) { index -> picked = LessonTarget(unit, index) }
+            }
+            item(key = "loba-end") {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    KubaBand(Modifier.padding(top = 8.dp))
+                    Text(
+                        L("D’autres unités arrivent bientôt.", "More units are on their way."), style = textFont(15), color = Muted,
+                        textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp),
+                    )
+                }
             }
         }
     }
@@ -314,52 +323,46 @@ private fun UnitSection(
     fun y(i: Int): Dp = pathTop + pathSpacing * i
 
     Column(Modifier.fillMaxWidth()) {
-        val shape = RoundedCornerShape(22.dp)
-        val face = if (unlocked) colors.first else hexColor("b9b3c6")
-        val edge = if (unlocked) colors.second else hexColor("9b95ab")
-        Box(
-            Modifier.zIndex(1f).padding(start = 16.dp, end = 16.dp, top = 16.dp).fillMaxWidth()
-                .drawBehind { drawRoundRect(edge, Offset(0f, 5.dp.toPx()), size, CornerRadius(22.dp.toPx())) }
-                .clip(shape).background(face)
-                // A row of white stitches just inside the edge.
-                .drawWithContent {
-                    drawContent()
-                    val inset = 5.75.dp.toPx()
-                    drawRoundRect(
-                        Color.White.copy(alpha = 0.5f), Offset(inset, inset), Size(size.width - inset * 2, size.height - inset * 2), CornerRadius(16.25.dp.toPx()),
-                        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
-                    )
-                },
+        // The unit's name on plain paper: its colour is kept for the tab, the label and the stones below.
+        val shape = RoundedCornerShape(18.dp)
+        val tab = if (unlocked) colors.first else LineShade
+        val ink = if (unlocked) colors.second else Muted
+        Row(
+            Modifier.zIndex(1f).padding(start = 16.dp, end = 16.dp, top = 18.dp).fillMaxWidth()
+                .clip(shape).background(Color.White)
+                .drawBehind { drawRect(tab, size = Size(7.dp.toPx(), size.height)) }
+                .border(2.dp, Line, shape)
+                .padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            KubaWeave(Modifier.matchParentSize())
-            Row(Modifier.padding(18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        "${L("Unité", "Unit")} $number · ${unit.words.size} ${L("mots", "words")}".uppercase(),
-                        style = textFont(13, W.HEAVY), letterSpacing = 1.2.sp, color = Color.White.copy(alpha = 0.85f),
-                    )
-                    Text(unit.name(ui), style = displayFont(22), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    "${L("Unité", "Unit")} $number · ${unit.words.size} ${L("mots", "words")}".uppercase(),
+                    style = textFont(12, W.HEAVY), letterSpacing = 1.2.sp, color = ink,
+                )
+                Text(unit.name(ui), style = displayFont(21), color = if (unlocked) Ink else Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (unlocked) {
+                val progress = "$done/$lessonsPerUnit"
+                Row(Modifier.clearAndSetSemantics { contentDescription = progress }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (i in 0 until lessonsPerUnit) Box(Modifier.size(8.dp).background(if (i < done) Sun else Line, CircleShape))
                 }
-                if (unit.tip.isNotEmpty()) {
-                    Box(
-                        Modifier.defaultMinSize(minHeight = 44.dp).tappable { Sfx.play(Sfx.Cue.TAP); guide() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(
-                            Modifier.background(Color.Black.copy(alpha = 0.15f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(18.dp), tint = Color.White)
-                            Text(L("Guide", "Guide"), style = textFont(14, W.HEAVY), color = Color.White)
-                        }
-                    }
+            }
+            if (unit.tip.isNotEmpty()) {
+                Row(
+                    Modifier.defaultMinSize(minHeight = 44.dp).clip(RoundedCornerShape(12.dp))
+                        .background((if (unlocked) colors.first else Muted).copy(alpha = 0.12f))
+                        .tappable { Sfx.play(Sfx.Cue.TAP); guide() }.padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(18.dp), tint = ink)
+                    Text(L("Guide", "Guide"), style = textFont(14, W.HEAVY), color = ink)
                 }
             }
         }
 
         BoxWithConstraints(Modifier.fillMaxWidth().height(pathTop + pathSpacing * lessonsPerUnit + 70.dp)) {
             val width = maxWidth
-            Riverbanks(seed = number, flip = flip, alive = unlocked)
             Riverbed(unlocked, flip)
             for (i in 0 until lessonsPerUnit) {
                 val state = if (!unlocked) NodeState.LOCKED else if (i < done) NodeState.DONE else if (i == done) NodeState.CURRENT else NodeState.LOCKED
@@ -367,85 +370,27 @@ private fun UnitSection(
             }
             At(width / 2 + x(lessonsPerUnit).dp, y(lessonsPerUnit)) { ChestView(unit) }
             if (isCurrent) {
+                // Kapi waits on the bank beside the stone the learner is on, facing it. Nobody else is on the path.
                 val at = min(done, lessonsPerUnit - 1)
-                val lobaLeft = x(at) > 0
-                At(if (lobaLeft) 70.dp else width - 70.dp, y(at) + 8.dp) { LobaView(mood = if (done == 0) Mood.WAVE else Mood.HAPPY, size = 104.dp) }
-                // The okapi waits on the other bank, by the stone that comes next. It faces right: turned round when it stands on the right bank.
-                At(if (lobaLeft) width - 58.dp else 58.dp, y(min(done + 1, lessonsPerUnit)) + 26.dp) {
-                    OkapiView(OkapiMood.IDLE, 92.dp, Modifier.graphicsLayer { scaleX = if (lobaLeft) -1f else 1f })
+                val kapiLeft = x(at) > 0
+                At(if (kapiLeft) 66.dp else width - 66.dp, y(at) + 6.dp) {
+                    OkapiView(OkapiMood.IDLE, 100.dp, Modifier.graphicsLayer { scaleX = if (kapiLeft) 1f else -1f })
                 }
             } else if (unlocked) {
-                At(if (x(1) > 0) 64.dp else width - 64.dp, y(1) + 20.dp) { Text(unit.icon, fontSize = 54.sp, color = Ink, modifier = Modifier.alpha(0.9f)) }
+                At(if (x(1) > 0) 64.dp else width - 64.dp, y(1) + 20.dp) { Text(unit.icon, fontSize = 42.sp, color = Ink, modifier = Modifier.alpha(0.7f)) }
             }
         }
     }
 }
 
-/** What grows along the river: bushes with a few flowers, and a palm now and then. Kept clear of the water. */
 @Composable
-private fun Riverbanks(seed: Int, flip: Boolean, alive: Boolean) {
-    fun chance(i: Int): Float {
-        val v = sin((i + seed * 37) * 12.9898) * 43758.5453
-        return (v - floor(v)).toFloat()
-    }
-    // How far the river swings from the middle at each stone.
-    fun river(i: Int): Float = sin(i * 1.05 + 0.4).toFloat() * 62f * (if (flip) -1 else 1)
-    Canvas(Modifier.fillMaxSize().clearAndSetSemantics {}) {
-        val bush = if (alive) Leaf else hexColor("cfcad8")
-        val dark = if (alive) LeafShade else hexColor("b9b3c6")
-        val stemColor = if (alive) hexColor("7a4a2a") else dark
-        val flowers = if (alive) listOf(Sun, Coral, Color.White) else listOf(Color.White)
-        val plant = if (alive) 0.5f else 0.6f
-        val bloom = if (alive) 0.9f else 0.7f
-        // Drawn in dp, with the numbers iOS uses in points.
-        val w = size.width / density
-        val h = size.height / density
-        scale(density, density, Offset.Zero) {
-            var n = 0
-            var y = 26f
-            while (y < h - 20) {
-                // where the river is at this height, between two stones
-                val step = (y - pathTop.value) / pathSpacing.value
-                val a = floor(step).toInt()
-                val f = step - a
-                val centre = w / 2 + river(a) * (1 - f) + river(a + 1) * f
-                for (side in intArrayOf(-1, 1)) {
-                    n += 1
-                    if (chance(n) <= 0.28f) continue
-                    val room = if (side < 0) centre - 62 else w - centre - 62
-                    if (room <= 34) continue
-                    val x = if (side < 0) 8 + chance(n + 3) * (room - 30) else w - 8 - chance(n + 3) * (room - 30)
-                    val r = 13 + chance(n + 5) * 12
-                    if (chance(n + 9) > 0.78f) {
-                        // a palm
-                        val stem = Path().apply { moveTo(x, y + 14); quadraticTo(x - 5, y - 4, x + 5, y - 26) }
-                        drawPath(stem, stemColor, alpha = plant, style = Stroke(5f, cap = StrokeCap.Round))
-                        for (degrees in doubleArrayOf(-165.0, -130.0, -95.0, -60.0, -25.0)) {
-                            val t = Math.toRadians(degrees)
-                            val cx = cos(t).toFloat()
-                            val sy = sin(t).toFloat()
-                            val leaf = Path().apply {
-                                moveTo(x + 5, y - 26)
-                                quadraticTo(x + 5 + cx * 16, y - 26 + sy * 22 - 4, x + 5 + cx * 26, y - 26 + sy * 15 + 9)
-                            }
-                            drawPath(leaf, dark, alpha = plant, style = Stroke(5f, cap = StrokeCap.Round))
-                        }
-                    } else {
-                        drawOval(bush, Offset(x - r, y - r * 0.7f), Size(r * 2, r * 1.4f), alpha = plant)
-                        drawOval(dark, Offset(x - r * 0.2f, y - r * 1.05f), Size(r * 1.5f, r * 1.3f), alpha = plant)
-                        drawOval(dark, Offset(x - r * 1.2f, y - r * 0.3f), Size(r * 1.3f, r), alpha = plant)
-                        for (k in 0 until 3) {
-                            if (chance(n + 20 + k) <= 0.45f) continue
-                            val fx = x + (chance(n + 30 + k) - 0.5f) * r * 1.8f
-                            val fy = y + (chance(n + 40 + k) - 0.6f) * r
-                            drawCircle(flowers[(n + k) % flowers.size], 2.5f, Offset(fx, fy), alpha = bloom)
-                        }
-                    }
-                }
-                y += 46
-            }
-        }
-    }
+fun HomeRiverBackground() {
+    Image(
+        painter = painterResource(R.drawable.home_river),
+        contentDescription = null,
+        modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.Crop,
+    )
 }
 
 /** The Congo river, running under the lesson stones. */
@@ -474,10 +419,10 @@ private fun Riverbed(unlocked: Boolean, flip: Boolean) {
     }
     Canvas(Modifier.fillMaxSize()) {
         val p = path(size.width)
-        drawPath(p, Sand, style = Stroke(84.dp.toPx(), cap = StrokeCap.Butt, join = StrokeJoin.Round))
-        drawPath(p, if (unlocked) hexColor("d5ebfb") else hexColor("ecebf0"), style = Stroke(68.dp.toPx(), cap = StrokeCap.Butt, join = StrokeJoin.Round))
+        drawPath(p, Sand.copy(alpha = 0.7f), style = Stroke(76.dp.toPx(), cap = StrokeCap.Butt, join = StrokeJoin.Round))
+        drawPath(p, if (unlocked) hexColor("dceefb") else hexColor("ecebf0"), style = Stroke(64.dp.toPx(), cap = StrokeCap.Butt, join = StrokeJoin.Round))
     }
-    // The current: dashes that drift downstream, and a second, fainter set that moves slower.
+    // The current: one line of dashes drifting downstream. More than that made the page restless.
     // Its own canvas, so only the dashes are redrawn on each tick.
     Canvas(Modifier.fillMaxSize()) {
         val p = path(size.width)
@@ -487,13 +432,7 @@ private fun Riverbed(unlocked: Boolean, flip: Boolean) {
             val phase = ((-t * speed) % period + period) % period
             return PathEffect.dashPathEffect(floatArrayOf(on.dp.toPx(), off.dp.toPx()), phase.toFloat().dp.toPx())
         }
-        drawPath(p, Color.White.copy(alpha = 0.9f), style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, pathEffect = dashes(12f, 22f, 26.0)))
-        translate(left = 15.dp.toPx()) {
-            drawPath(p, Color.White.copy(alpha = 0.45f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, pathEffect = dashes(5f, 44f, 15.0)))
-        }
-        translate(left = -17.dp.toPx()) {
-            drawPath(p, Color.White.copy(alpha = 0.45f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, pathEffect = dashes(7f, 58f, 19.0)))
-        }
+        drawPath(p, Color.White.copy(alpha = 0.8f), style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, pathEffect = dashes(10f, 34f, 20.0)))
     }
 }
 
@@ -586,8 +525,8 @@ private fun ChestView(unit: LessonUnit) {
     }
     val label = L("Coffre", "Chest")
     Box(Modifier.size(78.dp)) {
-        Art(
-            if (opened) "chestOpen" else if (ready) "chest" else "chestLocked", 78.dp,
+        GoldenChest(
+            opened, burst, 78.dp,
             Modifier.offset { IntOffset(0, drop.roundToPx()) }
                 .graphicsLayer { rotationZ = if (waiting) tilt.value else 0f }
                 .semantics { contentDescription = label }
@@ -595,7 +534,7 @@ private fun ChestView(unit: LessonUnit) {
                     AppStore.openChest(unit)
                     Sfx.play(Sfx.Cue.CHEST); Haptic.success()
                     burst = true
-                },
+                }, locked = !opened && !ready,
         )
         AnimatedVisibility(
             burst, Modifier.align(Alignment.TopCenter).wrapContentSize(Alignment.TopCenter, unbounded = true).offset(y = (-44).dp),
@@ -635,22 +574,59 @@ private fun StartSheet(target: LessonTarget, start: () -> Unit) {
 @Composable
 private fun GuideSheet(unit: LessonUnit) {
     val ui = AppStore.state.ui
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
-            FriendView(Clip.PangolinHint, 92.dp, pause = 1.2)
-            Bubble(Modifier.weight(1f, fill = false).padding(bottom = 16.dp)) { Text(unit.tip, style = textFont(16), color = Ink) }
-        }
-        Text(L("Les mots de l’unité", "Words in this unit").uppercase(), style = textFont(14, W.HEAVY), letterSpacing = 1.sp, color = Muted)
-        unit.words.forEachIndexed { i, w ->
-            Row(
-                Modifier.fillMaxWidth().card().tappable { Sfx.play(Sfx.Cue.TILE, i); Voice.say(w) }.padding(14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(w.term, style = textFont(17, W.HEAVY), color = SkyShade)
-                Text(w.meaning(ui), style = textFont(16), color = Ink2, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-                if (w.audio != null) Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(22.dp), tint = Sky)
+    val forest = Color(0xff0d4128)
+    val outline = Color(0xff422519)
+    val total = unit.words.count { it.audio != null }
+    var playing by remember(unit.id) { mutableStateOf<Int?>(null) }
+    var heard by remember(unit.id) { mutableStateOf(emptySet<Int>()) }
+    androidx.compose.runtime.DisposableEffect(unit.id) { onDispose { Voice.stop() } }
+    Column(Modifier.fillMaxWidth().background(Paper).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().background(Color(0xffffc324)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(drawableId("guide-dj")), null, Modifier.width(116.dp).height(104.dp))
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text(unit.name(ui), style = displayFont(29), color = forest)
+                    Text(L("Touche une case pour écouter.", "Tap a pad to hear the word."), style = textFont(15, W.BOLD), color = forest)
+                }
+            }
+            Row(Modifier.fillMaxWidth().background(forest, CircleShape).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (total in 1..12) repeat(total) { i ->
+                    Box(Modifier.padding(end = 4.dp).size(8.dp).background(if (i < heard.size) Coral else Paper, CircleShape))
+                }
+                Spacer(Modifier.weight(1f))
+                Text(L("${heard.size} sur $total écoutés", "${heard.size} of $total heard"), style = textFont(15, W.BOLD), color = Color.White)
             }
         }
+        unit.words.indices.chunked(2).forEach { indices ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                indices.forEach { i ->
+                    val word = unit.words[i]
+                    val active = playing == i
+                    val ink = if (active) Color.White else forest
+                    val shape = RoundedCornerShape(18.dp)
+                    Column(Modifier.weight(1f).background(outline, shape).padding(bottom = if (active) 1.dp else 4.dp)
+                        .background(if (active) Color(0xff087555) else Paper, shape).border(2.dp, outline, shape)
+                        .clickable(enabled = word.audio != null, role = Role.Button) {
+                            Voice.stop()
+                            playing = i
+                            Voice.say(word) { completed ->
+                                playing = null
+                                if (completed && i !in heard) {
+                                    heard = heard + i
+                                    if (heard.size == total) Sfx.play(Sfx.Cue.DRUM)
+                                }
+                            }
+                        }.heightIn(min = 108.dp).padding(12.dp)) {
+                        Text(if (active) "▂▆▄" else if (i in heard) "✓" else if (word.audio == null) "—" else "♪", Modifier.align(Alignment.End), color = ink)
+                        Text(word.term, style = displayFont(22), color = ink)
+                        Text(word.meaning(ui), style = textFont(15), color = ink)
+                    }
+                }
+                if (indices.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        KubaBand(color = forest, height = 10.dp)
+        if (unit.tip.isNotBlank()) Text(unit.tip, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = textFont(15), color = Cocoa)
     }
 }
 
@@ -660,30 +636,45 @@ private fun TodayCard() {
     val s = AppStore.state
     val xp = if (s.daily.day == AppStore.today) s.daily.xp else 0
     val done = xp >= s.goal
-    val shape = RoundedCornerShape(24.dp)
-    Column(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp).fillMaxWidth()
-            .drawBehind { drawRoundRect(Cocoa.copy(alpha = 0.3f), Offset(0f, 5.dp.toPx()), size, CornerRadius(24.dp.toPx())) }
-            .clip(shape).border(2.dp, Cocoa.copy(alpha = 0.35f), shape),
+    // One quiet row: the goal on the left, the week on the right. The river below is the picture on this page.
+    Row(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp).fillMaxWidth().card().padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        // A window onto the land, with today's goal sewn on as a patch of blue cloth.
-        Box(Modifier.fillMaxWidth().height(128.dp)) {
-            Scenery(Modifier.matchParentSize(), water = 0.24f)
-            OkapiView(if (done) OkapiMood.CHEER else OkapiMood.IDLE, 86.dp, Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = (128 * 0.24f - 8).dp))
-            Row(
-                Modifier.align(Alignment.TopEnd).padding(10.dp).graphicsLayer { rotationZ = 1.5f }
-                    .patch(Sky, radius = 20.dp, thread = Color.White, lift = 4.dp)
-                    .padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GoalRing(xp.toDouble() / max(1, s.goal).toDouble(), 50.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(if (done) L("Objectif atteint !", "Goal reached!") else L("Objectif du jour", "Today’s goal"), style = displayFont(18), color = Color.White)
-                    Text("${min(xp, s.goal)} / ${s.goal} XP", style = textFont(14, W.BOLD), color = Color.White.copy(alpha = 0.9f))
-                }
+        GoalRing(xp.toDouble() / max(1, s.goal).toDouble(), 46.dp, track = Line)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            BasicText(
+                if (done) L("Objectif atteint !", "Goal reached!") else L("Objectif du jour", "Today’s goal"), style = displayFont(17).copy(color = Ink), maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 13.5.sp, maxFontSize = 17.sp, stepSize = 0.5.sp),
+            )
+            Text("${min(xp, s.goal)} / ${s.goal} XP", style = textFont(14, W.BOLD), color = Muted)
+        }
+        WeekDots()
+    }
+}
+
+/** The last seven days as small dots: filled on the days with a lesson, ringed for today. */
+@Composable
+private fun WeekDots() {
+    val state = AppStore.state
+    val today = LocalDate.now()
+    val locale = Locale.forLanguageTag(state.ui.raw)
+    val active = (0 until 7).count { state.activeDays.contains(Game.dayKey(today.minusDays(it.toLong()))) }
+    val label = L("$active jours actifs sur 7", "$active active days out of 7")
+    Row(Modifier.clearAndSetSemantics { contentDescription = label }, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        for (back in 6 downTo 0) {
+            val day = today.minusDays(back.toLong())
+            val lit = state.activeDays.contains(Game.dayKey(day))
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, locale).uppercase(locale),
+                    style = textFont(11, W.HEAVY), color = if (back == 0) SunShade else Muted,
+                )
+                Box(
+                    Modifier.size(12.dp).background(if (lit) Sun else Line, CircleShape)
+                        .border(2.dp, if (back == 0 && !lit) Sun else Color.Transparent, CircleShape),
+                )
             }
         }
-        KubaBand(color = Cocoa, background = Sand, height = 10.dp)
-        WeekStrip(Modifier.background(Color.White).padding(vertical = 12.dp, horizontal = 8.dp))
     }
 }

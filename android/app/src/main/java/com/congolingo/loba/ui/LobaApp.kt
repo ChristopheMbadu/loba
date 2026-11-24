@@ -140,15 +140,15 @@ private fun DebugLaunch() {
         if (!DebugFlags.demo) return@LaunchedEffect
         AppStore.continueAsGuest()
         if (!AppStore.state.onboarded && DebugFlags.screen != "onboarding") AppStore.finishOnboarding("ln", 20)
-        if (DebugFlags.screen in listOf("story", "lesson", "build", "review", "puzzle", "puzzles", "map")) cover = DebugFlags.screen
+        if (DebugFlags.screen in listOf("lesson", "build", "review", "puzzle", "puzzles", "map", "basics")) cover = DebugFlags.screen
     }
     val name = cover ?: return
     val close = { cover = null }
     FullScreenCover(onDismiss = close) {
         val unit = AppStore.units.firstOrNull()
         when {
-            name == "story" -> StoryView(onClose = close)
             name == "map" -> MapGameView(onClose = close)
+            name == "basics" -> BasicsGame(onClose = close)
             name == "puzzle" || name == "puzzles" -> PuzzleHub(autostart = name == "puzzle", onClose = close)
             name == "review" -> LessonView(LessonMode.Practice(PracticeMode.REVIEW), onClose = close)
             unit != null -> LessonView(LessonMode.Lesson(unit, if (name == "build") 3 else 0), onClose = close)
@@ -161,7 +161,6 @@ private fun DebugLaunch() {
 @Composable
 fun LandingView() {
     var auth by remember { mutableStateOf(if (DebugFlags.screen == "signup") AuthMode.SIGNUP else null) }
-    var story by remember { mutableStateOf(false) }
     var greeting by remember { mutableIntStateOf(0) }
     val appear = remember { Animatable(0f) }
     val bob by rememberInfiniteTransition(label = "bob").animateFloat(
@@ -184,7 +183,7 @@ fun LandingView() {
     val topBar: @Composable (Modifier) -> Unit = { modifier ->
         Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "loba", style = displayFont(30), color = Ink,
+                "CongoLingo", style = displayFont(30), color = Ink,
                 modifier = Modifier.graphicsLayer { rotationZ = -2f }.patch(Paper, radius = 16.dp, lift = 3.dp).padding(horizontal = 14.dp, vertical = 4.dp),
             )
             Spacer(Modifier.weight(1f))
@@ -192,15 +191,11 @@ fun LandingView() {
         }
     }
 
-    // Loba arriving by pirogue, an okapi watching from the bank.
+    // Kapi arriving by pirogue.
     val scene: @Composable (Dp, Modifier) -> Unit = { height, modifier ->
         val water = 0.34f
         BoxWithConstraints(modifier.fillMaxWidth().height(height).clipToBounds(), contentAlignment = Alignment.BottomCenter) {
-            Scenery(Modifier.fillMaxSize(), water = water)
-            KapiView(
-                height = min(170.dp, height * 0.44f),
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = (height * water - 6.dp).coerceAtLeast(0.dp)),
-            )
+            HomeRiverBackground()
             Box(
                 Modifier
                     .graphicsLayer {
@@ -219,7 +214,7 @@ fun LandingView() {
                         rotationZ = -1.5f * sway
                         transformOrigin = TransformOrigin(0.5f, 1f)
                     }
-                    LobaView(Mood.WAVE, 176.dp, modifier = Modifier.offset(y = (-17).dp).then(rock))
+                    KapiView(height = 176.dp, modifier = Modifier.offset(y = (-17).dp).then(rock))
                     Pirogue(Modifier.then(rock).size(250.dp, 52.dp), front = true)
                 }
                 AnimatedContent(
@@ -255,10 +250,6 @@ fun LandingView() {
             ChunkyButton(L("Commencer", "Get started")) { auth = AuthMode.SIGNUP }
             ChunkyButton(L("J’ai déjà un compte", "I already have an account"), kind = Chunky.OUTLINE) { auth = AuthMode.LOGIN }
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.tappable { story = true }.heightIn(min = 44.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(18.dp), tint = Cocoa)
-                    Text(L("Lire un conte", "Read a folktale"), style = textFont(14, W.BOLD), color = Cocoa)
-                }
                 Box(Modifier.tappable { AppStore.continueAsGuest() }.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
                     Text(L("Plus tard, sans compte", "Later, without an account"), style = textFont(14, W.BOLD), color = Cocoa)
                 }
@@ -304,7 +295,6 @@ fun LandingView() {
     }
 
     auth?.let { mode -> Sheet(onDismiss = { auth = null }, container = Paper) { AuthView(mode, onClose = { auth = null }) } }
-    if (story) FullScreenCover(onDismiss = { story = false }) { StoryView(onClose = { story = false }) }
 }
 
 /** A dugout canoe. Drawn twice: the whole hull behind Loba, then the near side in front, so Loba sits inside it. */
@@ -390,7 +380,7 @@ fun AuthView(initial: AuthMode, onClose: () -> Unit) {
                 Sfx.play(Sfx.Cue.COIN); Haptic.success()
                 onClose()
             } catch (e: ApiError) {
-                error = if (e.offline) L("Impossible de joindre Loba. Vérifie ta connexion.", "Can’t reach Loba. Check your connection.") else e.message
+                error = if (e.offline) L("Impossible de joindre CongoLingo. Vérifie ta connexion.", "Can’t reach CongoLingo. Check your connection.") else e.message
                 Haptic.error()
             } catch (_: GoogleSignIn.Cancelled) {
             } catch (e: CancellationException) {
@@ -422,12 +412,11 @@ fun AuthView(initial: AuthMode, onClose: () -> Unit) {
             Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(24.dp))) {
                 Scenery(Modifier.fillMaxSize(), water = 0f)
                 Row(Modifier.align(Alignment.BottomStart).padding(start = 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LobaView(if (signup) Mood.HAPPY else Mood.WAVE, 104.dp)
+                    KapiView(if (signup) KapiMood.CHEER else KapiMood.HELLO, height = 104.dp)
                     Bubble(Modifier.padding(bottom = 34.dp)) {
                         Text(if (signup) L("Enchanté !", "Nice to meet you!") else L("Te revoilà !", "Welcome back!"), style = textFont(16, W.BOLD), color = Ink)
                     }
                 }
-                KapiView(height = 112.dp, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 6.dp))
             }
             KubaBand(Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp).offset(y = 5.dp), color = Cocoa, background = Sand, height = 10.dp)
         }
@@ -461,6 +450,11 @@ fun AuthView(initial: AuthMode, onClose: () -> Unit) {
                 password, { password = it }, placeholder = if (signup) L("8 caractères ou plus", "8 characters or more") else "", password = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             )
+        }
+        if (!signup) {
+            val resetLabel = L("Mot de passe oublié ?", "Forgot password?")
+            Text(resetLabel, style = textFont(15, W.BOLD), color = Sky,
+                modifier = Modifier.tappable { links.openUri(Api.url("/reset-password?lang=" + AppStore.state.ui.raw)) }.padding(vertical = 12.dp))
         }
         if (error.isNotEmpty()) {
             Text(error, style = textFont(15, W.BOLD), color = CoralShade, modifier = Modifier.fillMaxWidth().background(CoralTint, RoundedCornerShape(14.dp)).padding(12.dp))
