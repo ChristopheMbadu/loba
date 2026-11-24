@@ -34,7 +34,7 @@ struct PuzzleHub: View {
             ScrollView {
                 VStack(spacing: 14) {
                     HStack(alignment: .center, spacing: 6) {
-                        LobaView(mood: .wave, size: 104)
+                        FriendView(clip: .pangolinThinking, size: 108, pause: 0.6)
                         Bubble {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(L("Mots mêlés", "Word hunt")).font(.display(26)).foregroundStyle(Color.ink)
@@ -68,7 +68,7 @@ struct PuzzleHub: View {
             }
         }
         .readable(720)
-        .background(Color.white)
+        .background(RaffiaGround())
         .fullScreenCover(item: $playing, onDismiss: { scores = PuzzleScores.all }) { unit in
             PuzzleSession(unit: unit) {
                 scores = PuzzleScores.all
@@ -130,14 +130,14 @@ struct PuzzleGame: View {
                 }
             } else {
                 VStack(spacing: 16) {
-                    LobaView(mood: .think, size: 140)
+                    FriendView(clip: .elephantResting, size: 150)
                     Text(L("Pas encore assez de mots courts dans cette unité.", "Not enough short words in this unit yet.")).font(.text(17, .bold)).foregroundStyle(Color.ink2).multilineTextAlignment(.center)
                     Button(L("Retour", "Back")) { leave(nil) }.buttonStyle(.chunky(.outline))
                 }
                 .padding(30)
             }
         }
-        .background(Color.white.ignoresSafeArea())
+        .background(RaffiaGround())
         .onAppear(perform: deal)
         .onDisappear { Voice.stop() }
     }
@@ -211,7 +211,7 @@ struct PuzzleGame: View {
                 if let last { discovery(last, color: color(last, in: puzzle), ui).id(last.id).transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity)) }
                 else {
                     HStack(spacing: 4) {
-                        LobaView(mood: .think, size: 84)
+                        FriendView(clip: .pangolinThinking, size: 90, pause: 0.6)
                         Bubble {
                             Text(L("Glisse ton doigt sur les lettres. Besoin d’aide ? Touche un indice.", "Slide your finger across the letters. Stuck? Tap a clue."))
                                 .font(.text(15, .bold)).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true)
@@ -417,7 +417,7 @@ private struct PuzzleDone: View {
                     VStack(spacing: 14) {
                         ZStack {
                             SunRays().frame(width: 280, height: 280).opacity(0.5)
-                            LobaView(mood: .cheer, size: 150)
+                            HStack(alignment: .bottom, spacing: -4) { OkapiView(mood: .cheer, size: 150); GoldenChest(open: true, animateOpening: true, size: 70).padding(.bottom, 4) }
                         }
                         .frame(height: 170)
                         HStack(spacing: 10) {
@@ -465,7 +465,7 @@ private struct PuzzleDone: View {
             .readable(640)
             Confetti()
         }
-        .background(Color.white)
+        .background(RaffiaGround())
         .onAppear {
             Haptic.success()
             for n in 0..<stars {

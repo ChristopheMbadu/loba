@@ -23,6 +23,8 @@ struct LessonView: View {
     @State private var outOfHearts = false
     @State private var shake = false
     @State private var sparks = 0
+    /// The streak length being celebrated by the drum banner, while it is on screen.
+    @State private var ngoma: Int?
 
     var body: some View {
         ZStack {
@@ -49,8 +51,15 @@ struct LessonView: View {
                 .offset(x: shake ? -8 : 0)
             }
         }
-        .background(Color.white)
+        .background(Color.paper.ignoresSafeArea())
         .overlay(alignment: .bottom) { Burst(trigger: sparks).frame(height: 420).padding(.bottom, 60) }
+        .overlay(alignment: .bottom) {
+            if let ngoma, reward == nil {
+                NgomaBanner(combo: ngoma).padding(.bottom, 206)
+                    .transition(.scale(scale: 0.4).combined(with: .opacity).combined(with: .move(edge: .bottom)))
+                    .allowsHitTesting(false)
+            }
+        }
         .onAppear(perform: begin)
         .onDisappear { Voice.stop() }
         .onChange(of: draft) { saveDraft() }
@@ -66,7 +75,10 @@ struct LessonView: View {
                 case .meaning(let w, let o, _), .term(let w, let o), .listen(let w, let o): answer = .choice(style == "wrong" && n == 2 ? o.first { $0 != w }! : w)
                 case .build(let s, _): answer = .tiles(Grading.toTiles(s.answer))
                 case .type(let w): answer = .text(w.term)
-                case .match: answer = .matched
+                case .match:
+                    // `-autoplay pairs` stops on the matching board with two pairs woven.
+                    if style == "pairs" { draft.matched = [0, 2]; return }
+                    answer = .matched
                 }
                 if style == "hold" { return }
                 try? await Task.sleep(for: .seconds(0.5))
@@ -76,10 +88,22 @@ struct LessonView: View {
             }
         }
         #endif
-        .confirmationDialog(L("Faire une pause ?", "Pause your lesson?"), isPresented: $confirmQuit, titleVisibility: .visible) {
-            Button(L("Enregistrer et quitter", "Save and leave")) { saveDraft(); dismiss() }
-            Button(L("Continuer à apprendre", "Keep learning"), role: .cancel) {}
-        } message: { Text(L("Reviens à cette leçon pour reprendre au même endroit sur cet appareil.", "Open this lesson again to continue where you left off on this device.")) }
+        .accessibilityHidden(confirmQuit)
+        .overlay {
+            if confirmQuit {
+                ZStack {
+                    Color.black.opacity(0.58).ignoresSafeArea()
+                        .onTapGesture { confirmQuit = false }
+                    ViewThatFits(in: .vertical) {
+                        exitCard
+                        ScrollView { exitCard }
+                    }
+                    .padding(20)
+                }
+                .accessibilityAddTraits(.isModal)
+                .accessibilityAction(.escape) { confirmQuit = false }
+            }
+        }
         .alert(L("Plus de cœurs", "Out of hearts"), isPresented: $outOfHearts) {
             if Rules.canBuy(store.state, .refill, Game.now()) {
                 Button(L("Recharger (50 gemmes)", "Refill (50 gems)")) { store.buy(.refill); Sfx.play(.heart); advance() }
@@ -88,22 +112,61 @@ struct LessonView: View {
         } message: { Text(L("Un cœur revient toutes les 30 minutes.", "A heart comes back every 30 minutes.")) }
     }
 
+    private var exitCard: some View {
+        VStack(spacing: -8) {
+            Image(decorative: "exit-kapi").resizable().scaledToFit()
+                .frame(height: 102).zIndex(1)
+            VStack(spacing: 14) {
+                Text(L("Quitter cette leçon ?", "Leave this lesson?"))
+                    .font(.display(26)).foregroundStyle(Color.cocoa)
+                    .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+                KubaBand(color: .cocoa, background: .sand, height: 12)
+                    .accessibilityHidden(true)
+                Button(L("Continuer à jouer", "Keep playing")) { confirmQuit = false }
+                    .buttonStyle(.chunky(.green))
+                Button(L("Quitter la leçon", "Leave lesson")) { saveDraft(); dismiss() }
+                    .buttonStyle(.chunky(.outline))
+            }
+            .padding(22)
+            .background(Color.paper, in: RoundedRectangle(cornerRadius: 26))
+        }
+        .frame(maxWidth: 350)
+        .shadow(color: .black.opacity(0.16), radius: 10, y: 5)
+    }
+
     private var header: some View {
-        HStack(spacing: 14) {
-            Button { confirmQuit = true } label: { Image(systemName: "xmark").font(.system(size: 20, weight: .heavy)).foregroundStyle(Color.muted) }
-            Meter(value: session.progress, color: session.combo >= 3 ? .sun : .leaf)
-            if mode.isLesson {
-                HStack(spacing: 5) { Art(name: "heart", size: 26); Text("\(store.state.hearts)").font(.text(18, .heavy)).foregroundStyle(Color.coral).contentTransition(.numericText()) }
+        VStack(spacing: 0) {
+            HStack(alignment: .bottom, spacing: 12) {
+                Button { confirmQuit = true } label: {
+                    Image(systemName: "xmark").font(.system(size: 18, weight: .heavy)).foregroundStyle(Color.cocoa.opacity(0.7)).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(L("Quitter la leçon", "Leave the lesson"))
+                LessonTrail(solved: session.solved, total: session.total, combo: session.combo,
+                            stumbled: session.status == .wrong, last: session.total - session.solved <= 1)
+                if mode.isLesson {
+                    HStack(spacing: 4) { Art(name: "heart", size: 26); Text("\(store.state.hearts)").font(.text(18, .heavy)).foregroundStyle(Color.coral).contentTransition(.numericText()) }
+                        .frame(height: 44)
+                }
             }
-        }
-        .padding(.horizontal, 20).padding(.vertical, 14)
-        .overlay(alignment: .bottomTrailing) {
-            if session.combo >= 3 {
-                Text("\(session.combo) \(L("d’affilée", "in a row")) 🔥").font(.text(13, .heavy)).foregroundStyle(Color.sunShade).padding(.trailing, 24).offset(y: 10)
-                    .transition(.scale.combined(with: .opacity))
+            .padding(.horizontal, 14).padding(.top, 6)
+            // What is at stake on this run: the drum's count, or a clean sheet so far.
+            HStack(spacing: 8) {
+                if session.total - session.solved <= 1 {
+                    Text(L("Dernière ligne droite !", "Last one!")).font(.text(13, .heavy)).foregroundStyle(Color.coralShade).transition(.opacity)
+                }
+                Spacer(minLength: 0)
+                if session.combo >= 2 {
+                    NgomaChip(combo: session.combo).transition(.scale.combined(with: .opacity))
+                } else if session.mistakes == 0 && session.solved >= 1 {
+                    Label(L("Sans faute", "Flawless so far"), systemImage: "sparkles").font(.text(13, .heavy)).foregroundStyle(Color.leafShade)
+                        .transition(.scale.combined(with: .opacity))
+                }
             }
+            .frame(height: 30).padding(.horizontal, 20)
+            .animation(.spring(duration: 0.3, bounce: 0.5), value: session.combo)
+            .animation(.spring(duration: 0.3, bounce: 0.3), value: session.mistakes)
+            KubaBand(color: .cocoa, background: .sand, height: 10).opacity(0.85)
         }
-        .animation(.spring(duration: 0.3, bounce: 0.5), value: session.combo)
     }
 
     @ViewBuilder
@@ -112,7 +175,7 @@ struct LessonView: View {
         VStack(alignment: .leading, spacing: 12) {
             if status != .answering {
                 HStack(alignment: .top, spacing: 12) {
-                    LobaView(mood: status == .wrong ? .sad : .cheer, size: 64, tappable: false)
+                    FriendView(clip: status == .wrong ? .bonoboTryAgain : .bonoboCorrect, size: 72).id(status == .wrong)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(status == .wrong ? L("Pas tout à fait", "Not quite") : status == .typo ? L("Presque parfait !", "Almost perfect!") : cheer)
                             .font(.display(21)).foregroundStyle(status == .wrong ? Color.coralShade : .leafShade)
@@ -133,8 +196,11 @@ struct LessonView: View {
         }
         .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 8)
         .frame(maxWidth: .infinity)
-        .background((status == .answering ? Color.white : status == .wrong ? Color.coralTint : Color.leafTint).ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { Rectangle().fill(Color.line).frame(height: status == .answering ? 2 : 0) }
+        .background((status == .answering ? Color.paper : status == .wrong ? Color.coralTint : Color.leafTint).ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) {
+            if status == .answering { Rectangle().fill(Color.cocoa.opacity(0.12)).frame(height: 2) }
+            else { KubaBand(color: status == .wrong ? .coralShade : .leafShade, background: status == .wrong ? .coralTint : .leafTint, height: 12).offset(y: -6) }
+        }
         .animation(.spring(duration: 0.3, bounce: 0.3), value: status)
     }
 
@@ -214,8 +280,15 @@ struct LessonView: View {
         } else {
             Sfx.play(.correct, session.combo); Haptic.success()
             sparks += 1
+            if [3, 5, 8, 12, 16, 20].contains(session.combo) { celebrate(session.combo) }
             if case .listen = e.kind {} else if let w = e.word { Voice.say(w, automatic: true) }
         }
+    }
+
+    private func celebrate(_ combo: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { Sfx.play(.drum); Haptic.thud() }
+        withAnimation(.spring(duration: 0.45, bounce: 0.55)) { ngoma = combo }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) { if ngoma == combo { withAnimation(.easeIn(duration: 0.25)) { ngoma = nil } } }
     }
 
     private func advance() {
@@ -289,7 +362,7 @@ private struct ExerciseView: View {
 
     private func prompt(_ text: String, word: Word?) -> some View {
         HStack(alignment: .center, spacing: 2) {
-            LobaView(mood: .idle, size: 84)
+            KapiView(height: 84)
             Bubble {
                 HStack(spacing: 10) {
                     if let word, word.audio != nil { Image(systemName: "speaker.wave.2.fill").foregroundStyle(Color.sky) }
@@ -311,8 +384,7 @@ private struct ExerciseView: View {
                     answer = .choice(option)
                 } label: {
                     HStack(spacing: 14) {
-                        Text("\(i + 1)").font(.text(14, .heavy)).foregroundStyle(picked ? tint : Color.muted).frame(width: 30, height: 30)
-                            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(picked ? tint : Color.line, lineWidth: 2))
+                        DiamondBadge(text: "\(i + 1)", color: picked || (locked && option == correct) ? tint : .cocoa, filled: picked || (locked && option == correct))
                         Text(label(option)).font(.text(18, .bold)).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                     }
@@ -335,23 +407,27 @@ private struct MatchBoard: View {
     @Environment(AppStore.self) private var store
     @State private var selected: Int?
     @State private var wrong: Int?
+    /// Bumped when a meaning is tapped before a word, to shake the hint.
+    @State private var nudge = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(L("Touche un mot à gauche, puis son sens à droite.", "Tap a word on the left, then its meaning on the right."))
-                .font(.text(16, .bold)).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Label("\(matched.count) / \(pairs.count) \(L("paires", "pairs"))", systemImage: "checkmark.circle.fill")
-                    .font(.text(15, .heavy)).foregroundStyle(Color.leafShade)
-                Spacer()
+            HStack(spacing: 10) {
+                Text(instruction).font(.text(15, .bold)).foregroundStyle(wrong == nil ? Color.cocoa : .coralShade)
+                    .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                Text("\(matched.count)/\(pairs.count)").font(.display(18)).foregroundStyle(Color.leafShade).contentTransition(.numericText())
+                    .accessibilityLabel(L("\(matched.count) paires sur \(pairs.count)", "\(matched.count) of \(pairs.count) pairs"))
             }
-            Text(instruction).font(.text(15, .bold)).foregroundStyle(wrong == nil ? Color.skyShade : .coralShade)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(12).background(RoundedRectangle(cornerRadius: 12).fill(wrong == nil ? Color.skyTint : .coralTint))
-                .accessibilityAddTraits(.updatesFrequently)
+            .frame(minHeight: 44).padding(.horizontal, 14).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 14).fill(wrong == nil ? Color.sand : .coralTint))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.cocoa.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])).padding(4))
+            .keyframeAnimator(initialValue: 0.0, trigger: nudge) { view, x in view.offset(x: x) } keyframes: { _ in
+                LinearKeyframe(-7, duration: 0.06); LinearKeyframe(7, duration: 0.1); LinearKeyframe(-4, duration: 0.08); LinearKeyframe(0, duration: 0.06)
+            }
+            .accessibilityAddTraits(.updatesFrequently)
             HStack(alignment: .top, spacing: 12) {
-                column(Array(pairs.indices), left: true, title: "1. \(store.language?.name(store.state.ui) ?? L("Mot", "Word"))")
-                column(meaningOrder, left: false, title: "2. \(store.state.ui == .en ? "English" : "Français")")
+                column(Array(pairs.indices), left: true, title: store.language?.name(store.state.ui) ?? L("Mot", "Word"))
+                column(meaningOrder, left: false, title: store.state.ui == .en ? "English" : "Français")
             }
         }
         .onAppear {
@@ -361,44 +437,49 @@ private struct MatchBoard: View {
     }
 
     private var instruction: String {
-        if matched.count == pairs.count { return L("Toutes les paires sont trouvées ! Touche Continuer.", "All pairs matched! Tap Continue.") }
+        if matched.count == pairs.count { return L("Toutes les paires sont tissées !", "Every pair is woven!") }
         if let selected {
             if wrong != nil { return L("Pas cette paire. Essaie un autre sens pour « \(pairs[selected].term) ».", "Not a match. Try another meaning for “\(pairs[selected].term)”.") }
             return L("Quel est le sens de « \(pairs[selected].term) » ?", "What does “\(pairs[selected].term)” mean?")
         }
-        return L("Commence par choisir un mot à gauche.", "Start by choosing a word on the left.")
+        return L("Touche un mot, puis son sens.", "Tap a word, then its meaning.")
+    }
+
+    private func tap(_ i: Int, left: Bool) {
+        if left {
+            selected = selected == i ? nil : i; wrong = nil
+            Voice.say(pairs[i]); Sfx.play(.tile, i); Haptic.tap()
+        } else if let chosen = selected {
+            if chosen == i {
+                withAnimation(.spring(duration: 0.35, bounce: 0.5)) { _ = matched.insert(i) }
+                selected = nil; wrong = nil
+                Sfx.play(.pop); Haptic.success()
+                if matched.count == pairs.count { done() }
+            } else { wrong = i; Haptic.error() }
+        } else {
+            nudge += 1; Haptic.tap()
+        }
     }
 
     private func column(_ indices: [Int], left: Bool, title: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.text(14, .heavy)).foregroundStyle(Color.ink2)
+            Text(title).font(.text(13, .heavy)).textCase(.uppercase).tracking(0.8).foregroundStyle(Color.cocoa.opacity(0.7))
             ForEach(indices, id: \.self) { i in
                 let complete = matched.contains(i), picked = left && selected == i, incorrect = !left && wrong == i
-                Button {
-                    guard !locked, !complete else { return }
-                    if left {
-                        selected = selected == i ? nil : i; wrong = nil
-                        Voice.say(pairs[i]); Haptic.tap()
-                    } else if let selected {
-                        if selected == i {
-                            matched.insert(i); self.selected = nil; wrong = nil
-                            Sfx.play(.pop); Haptic.success()
-                            if matched.count == pairs.count { done() }
-                        } else { wrong = i; Haptic.error() }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: complete ? "checkmark.circle.fill" : picked ? "largecircle.fill.circle" : incorrect ? "xmark.circle" : "circle")
-                            .foregroundStyle(complete ? Color.leafShade : incorrect ? .coralShade : .sky)
+                // A woven pair wears its own pattern and thread, the same on both sides.
+                let thread = Thread.color(i)
+                Button { tap(i, left: left) } label: {
+                    HStack(spacing: 8) {
+                        if complete { KubaMotif(index: i, color: thread, size: 26).transition(.scale.combined(with: .opacity)) }
                         Text(left ? pairs[i].term : pairs[i].meaning(store.state.ui))
                             .font(.text(17, .bold)).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(minHeight: 44).padding(10)
-                    .card(selected: picked || complete || incorrect, tint: complete ? .leaf : incorrect ? .coral : .sky)
+                    .frame(minHeight: 44).padding(.horizontal, 12).padding(.vertical, 8)
+                    .card(selected: picked || complete || incorrect, tint: complete ? thread : incorrect ? .coral : .sky)
                 }
-                .buttonStyle(.plain).disabled(locked || complete || (!left && selected == nil))
-                .opacity(complete ? 0.7 : 1)
+                .buttonStyle(.plain).allowsHitTesting(!locked && !complete)
+                .scaleEffect(picked ? 1.03 : 1).animation(.spring(duration: 0.2, bounce: 0.5), value: picked)
                 .accessibilityValue(complete ? L("Trouvée", "Matched") : picked ? L("Sélectionné", "Selected") : "")
                 .accessibilityHint(left ? L("Puis touche son sens dans la colonne de droite.", "Then tap its meaning in the right column.") : "")
             }
@@ -525,20 +606,29 @@ private struct CompleteView: View {
 
     var body: some View {
         ZStack {
-            VStack(spacing: 18) {
+            VStack(spacing: 16) {
                 Spacer()
-                ZStack {
-                    Circle().fill(RadialGradient(colors: [Color.sunTint, .white.opacity(0)], center: .center, startRadius: 20, endRadius: 170)).frame(width: 340, height: 340)
-                    SunRays().frame(width: 330, height: 330).opacity(shown ? 0.55 : 0)
-                    LobaView(mood: .cheer, size: 190).offset(y: shown ? 0 : 40)
+                // The end of the trail: the okapi has reached the chest.
+                ZStack(alignment: .bottom) {
+                    Circle().fill(RadialGradient(colors: [Color.sunTint, Color.paper.opacity(0)], center: .center, startRadius: 20, endRadius: 170)).frame(width: 340, height: 340)
+                    SunRays().frame(width: 320, height: 320).opacity(shown ? 0.6 : 0)
+                    HStack(alignment: .bottom, spacing: -12) {
+                        OkapiView(mood: .cheer, size: 164).offset(x: shown ? 0 : -60)
+                        GoldenChest(open: true, animateOpening: true, size: 84).padding(.bottom, 6).scaleEffect(shown ? 1 : 0.4, anchor: .bottom).zIndex(1)
+                        // The elephant trumpets for a lesson finished; it faces the chest from the other side.
+                        FriendView(clip: .elephantCompleted, size: 140).scaleEffect(x: -1).offset(x: shown ? 0 : 60).opacity(shown ? 1 : 0)
+                    }
+                    .padding(.bottom, 44)
                 }
                 .frame(height: 250)
                 Text(reward.perfect ? L("Sans faute !", "Flawless!") : practice ? L("Pratique terminée !", "Practice done!") : L("Leçon terminée !", "Lesson complete!"))
                     .font(.display(34)).foregroundStyle(Color.ink)
+                KubaBand(color: .cocoa, background: .sand, height: 12).padding(.horizontal, 20).opacity(shown ? 1 : 0)
                 HStack(spacing: 10) {
-                    stat("bolt", "+\(xp)", "XP", .sunShade)
-                    stat("target", "\(accuracy)%", L("Précision", "Accuracy"), .leafShade)
-                    if reward.gems > 0 { stat("gem", "+\(reward.gems)", L("Gemmes", "Gems"), .sky) } else { stat("flame", "\(combo)", L("Série max", "Best combo"), .coral) }
+                    stat(0, "+\(xp)", "XP", .sunShade) { Art(name: "bolt", size: 34) }
+                    stat(1, "\(accuracy)%", L("Précision", "Accuracy"), .leafShade) { Art(name: "target", size: 34) }
+                    if reward.gems > 0 { stat(2, "+\(reward.gems)", L("Gemmes", "Gems"), .sky) { Art(name: "gem", size: 34) } }
+                    else { stat(2, "×\(combo)", "Ngoma", .cocoa) { NgomaDrum(size: 34, beat: shown ? 1 : 0) } }
                 }
                 .padding(.horizontal, 20)
                 if reward.streakExtended {
@@ -556,22 +646,25 @@ private struct CompleteView: View {
             .readable(560)
             Confetti()
         }
-        .background(Color.white)
+        .background(Color.paper.ignoresSafeArea())
         .onAppear {
             Haptic.success()
             withAnimation(.spring(duration: 0.7, bounce: 0.5).delay(0.15)) { shown = true }
             withAnimation(.easeOut(duration: 0.9).delay(0.3)) { xp = reward.xp }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { Sfx.play(.drum) }
             if reward.streakExtended { DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { Sfx.play(.streak) } }
         }
     }
 
-    private func stat(_ art: String, _ value: String, _ label: String, _ color: Color) -> some View {
+    /// The three prizes land one after the other.
+    private func stat(_ order: Int, _ value: String, _ label: String, _ color: Color, @ViewBuilder art: () -> some View) -> some View {
         VStack(spacing: 6) {
-            Art(name: art, size: 34)
+            art()
             Text(value).font(.display(24)).foregroundStyle(color).contentTransition(.numericText())
             Text(label).font(.text(12, .heavy)).textCase(.uppercase).foregroundStyle(Color.muted)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 16).card()
         .scaleEffect(shown ? 1 : 0.6).opacity(shown ? 1 : 0)
+        .animation(.spring(duration: 0.55, bounce: 0.55).delay(0.35 + Double(order) * 0.16), value: shown)
     }
 }

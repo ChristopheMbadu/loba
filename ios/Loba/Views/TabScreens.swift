@@ -1,14 +1,21 @@
 import SwiftUI
 
-private struct PageHead: View {
+private struct PageHead<Figure: View>: View {
     let title: String
     let text: String
+    /// The picture beside the heading: the okapi for practice, the drum for quests, the chest for the shop.
+    @ViewBuilder var figure: Figure
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.display(30)).foregroundStyle(Color.ink)
-            Text(text).font(.text(16)).foregroundStyle(Color.ink2)
+        HStack(alignment: .bottom, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                ClothTitle(text: title)
+                Text(text).font(.text(16)).foregroundStyle(Color.ink2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            figure
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 10)
+        .overlay(alignment: .bottom) { KubaBand(color: .cocoa, background: .sand, height: 8).opacity(0.8) }
     }
 }
 
@@ -35,12 +42,11 @@ private struct TileCard: View {
 struct PracticeView: View {
     @Environment(AppStore.self) private var store
     @State private var mode: LessonBuilder.PracticeMode?
-    @State private var story = false
     @State private var puzzle = false
     @State private var guessing = false
     @State private var phrasebook = false
     @State private var map = false
-    @State private var songs = false
+    @State private var basics = false
 
     var body: some View {
         let s = store.state, pool = Rules.unlockedWords(s, store.units)
@@ -49,19 +55,19 @@ struct PracticeView: View {
         let listen = s.voice && pool.filter { $0.audio != nil }.count >= 4
         ScrollView {
             VStack(spacing: 14) {
-                PageHead(title: L("Pratique", "Practice"), text: L("La pratique ne coûte jamais de cœurs. Les mots ratés reviennent plus souvent.", "Practice never costs hearts. Words you miss come back more often."))
-                Button { songs = true } label: {
-                    HStack(spacing:16) {
-                        Art(name:"headphones",size:48).frame(width:72,height:72).background(.white,in:RoundedRectangle(cornerRadius:22))
-                        VStack(alignment:.leading,spacing:4) {
-                            Text(L("Le jardin des chansons", "The Song Garden")).font(.display(23)).foregroundStyle(Color.ink)
-                            Text(L("Écoute, danse et retrouve les chansons de chez nous.", "Listen, dance and discover the songs we grew up with.")).font(.text(15)).foregroundStyle(Color.ink2)
+                PageHead(title: L("Pratique", "Practice"), text: L("La pratique ne coûte jamais de cœurs. Les mots ratés reviennent plus souvent.", "Practice never costs hearts. Words you miss come back more often.")) { OkapiView(mood: .idle, size: 78) }
+                Button { basics = true } label: {
+                    HStack(spacing: 16) {
+                        Text("123").font(.display(24)).foregroundStyle(Color.skyShade).frame(width: 68, height: 68).background(RoundedRectangle(cornerRadius: 18).fill(Color.skyTint))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(L("Mituya na langi · Compter et colorer", "Mituya na langi · Count and colour")).font(.text(19, .heavy)).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
+                            Text(L("Les nombres jusqu’à 99 et les couleurs, pas à pas.", "Numbers up to 99 and the colours, step by step.")).font(.text(15)).foregroundStyle(Color.muted).multilineTextAlignment(.leading)
                         }
-                        Spacer(minLength:0)
-                        Image(systemName:"play.circle.fill").font(.system(size:28)).foregroundStyle(Color.plum)
-                    }.padding(18).background(Color.sunTint,in:RoundedRectangle(cornerRadius:24))
-                        .overlay(RoundedRectangle(cornerRadius:24).stroke(Color.sun.opacity(0.5),lineWidth:2))
-                }.buttonStyle(.plain)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(16).card()
+                }
+                .buttonStyle(.plain)
                 Button { mode = .review } label: {
                     TileCard(art: "cards", tint: .leafTint, title: L("Révision intelligente", "Smart review"),
                              text: seen ? L("\(due) mots à revoir aujourd’hui", "\(due) words to review today") : L("Termine une leçon pour débloquer la révision.", "Finish a lesson to unlock review."))
@@ -98,17 +104,11 @@ struct PracticeView: View {
                     .padding(16).card()
                 }
                 .buttonStyle(.plain)
-                Button { story = true } label: {
-                    TileCard(art: "book", tint: .sunTint, title: L("Masapo · Contes du Congo", "Masapo · Tales of Congo"),
-                             text: L("Un conte illustré, avec des mots de ta langue.", "An illustrated folktale with words from your language."))
-                }
-                .buttonStyle(.plain)
             }
             .padding(20)
         }
         .fullScreenCover(item: $mode) { LessonView(mode: .practice($0)) }
-        .fullScreenCover(isPresented: $songs) { SongGarden() }
-        .fullScreenCover(isPresented: $story) { StoryView() }
+        .fullScreenCover(isPresented: $basics) { BasicsGame() }
         .fullScreenCover(isPresented: $puzzle) { PuzzleHub() }
         .fullScreenCover(isPresented: $guessing) { GuessWordGame(words: pool.filter(\.guessWord), ui: s.ui, notebook: Notebook.key(store)) }
         .fullScreenCover(isPresented: $phrasebook) { PhrasebookView(key: Notebook.key(store), words: pool.filter(\.guessWord), ui: s.ui) }
@@ -127,7 +127,7 @@ struct QuestsView: View {
         let quests = Rules.dailyQuests(store.state, store.today)
         ScrollView {
             VStack(spacing: 14) {
-                PageHead(title: L("Quêtes du jour", "Daily quests"), text: L("De nouvelles quêtes chaque matin. Les gemmes s’échangent à la boutique.", "New quests every morning. Spend your gems in the shop."))
+                PageHead(title: L("Quêtes du jour", "Daily quests"), text: L("De nouvelles quêtes chaque matin. Les gemmes s’échangent à la boutique.", "New quests every morning. Spend your gems in the shop.")) { NgomaDrum(size: 58).padding(.bottom, 4) }
                 ForEach(quests) { q in
                     let claimed = store.state.daily.claimed.contains(q.id.rawValue)
                     VStack(alignment: .leading, spacing: 12) {
@@ -175,7 +175,7 @@ struct ShopView: View {
         let s = store.state
         ScrollView {
             VStack(spacing: 14) {
-                PageHead(title: L("Boutique", "Shop"), text: L("Dépense tes gemmes pour protéger ta série ou aller plus vite.", "Spend gems to protect your streak or go faster."))
+                PageHead(title: L("Boutique", "Shop"), text: L("Dépense tes gemmes pour protéger ta série ou aller plus vite.", "Spend gems to protect your streak or go faster.")) { Art(name: "chestOpen", size: 62).padding(.bottom, 2) }
                 item(.refill, "heart", .coralTint, L("Recharge de cœurs", "Heart refill"), L("Retrouve tes 5 cœurs tout de suite.", "Get all 5 hearts back right away."))
                 item(.freeze, "freeze", .skyTint, L("Gel de série", "Streak freeze"), L("Protège ta série si tu rates un jour. Tu en as \(s.freezes) sur \(Game.maxFreezes).", "Protects your streak if you miss a day. You have \(s.freezes) of \(Game.maxFreezes)."))
                 item(.doubleXp, "bolt", .sunTint, L("Double XP", "Double XP"), Game.now() < s.doubleXpUntil ? L("Actif en ce moment !", "Active right now!") : L("Deux fois plus d’XP pendant 15 minutes.", "Twice the XP for 15 minutes."))
@@ -262,12 +262,12 @@ struct ProfileView: View {
                     VStack(alignment:.leading,spacing:10) {
                         Text(L("Ambiance musicale", "Music style")).font(.text(16,.bold)).foregroundStyle(Color.ink)
                         Picker(L("Ambiance musicale", "Music style"), selection:Binding(get:{BackgroundMusic.shared.style},set:{BackgroundMusic.shared.setStyle($0)})) {
-                            Text(L("Traditionnelles", "Traditional songs")).tag("traditional")
+                            Text(L("Rumba", "Rumba")).tag("groove")
                             Text(L("Instrumentales", "Game instrumentals")).tag("instrumental")
                         }.pickerStyle(.segmented)
-                        Text(L("Chansons de chez nous ou mélodies de jeu sans paroles. Le mode silencieux garde ton choix.", "Songs from home or game tunes without vocals. Muting keeps your choice.")).font(.text(12)).foregroundStyle(Color.muted)
+                        Text(L("Rumba congolaise ou mélodies de jeu sans paroles. Le mode silencieux garde ton choix.", "Congolese rumba or game tunes without vocals. Muting keeps your choice.")).font(.text(12)).foregroundStyle(Color.muted)
                     }.padding(.vertical,12)
-                    toggle(L("Musique (fond et chansons)", "Music (background & songs)"), BackgroundMusic.shared.enabled) { BackgroundMusic.shared.toggle() }
+                    toggle(L("Ambiance sonore", "Background audio"), BackgroundMusic.shared.enabled) { BackgroundMusic.shared.toggle() }
                     toggle(L("Effets sonores", "Sound effects"), s.sound) { store.toggleSound() }
                     toggle(L("Enregistrements audio", "Audio recordings"), s.voice) { store.toggleVoice() }
                     toggle(L("Rappel du soir (19 h)", "Evening reminder (7 pm)"), reminder) { Task { reminder = await Reminder.set(!reminder) } }

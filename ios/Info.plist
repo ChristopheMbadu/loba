@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSMotionUsageDescription</key>
-	<string>Loba uses device motion to recognize your flips during Guess the Word.</string>
+	<string>CongoLingo uses device motion to recognize your flips during Guess the Word.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

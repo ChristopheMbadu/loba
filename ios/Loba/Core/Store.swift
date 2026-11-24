@@ -7,7 +7,7 @@ import UserNotifications
 final class AppStore {
     static let shared = AppStore()
 
-    private(set) var state: GameState
+    private(set) var state: GameState { didSet { publishWidget() } }
     private(set) var catalog: Catalog
     /// Who is signed in. Remembered on the phone, so the app opens straight onto their lessons
     /// instead of showing the welcome screen while it asks the server.
@@ -15,12 +15,13 @@ final class AppStore {
         didSet {
             guard learner != oldValue else { return }
             if let learner { defaults.set(learner.json, forKey: "loba-learner") } else { defaults.removeObject(forKey: "loba-learner") }
+            publishWidget()
         }
     }
     /// False until the first answer from the account service (or its failure).
     private(set) var ready = false
     /// Learning on this phone only, without an account.
-    private(set) var guest: Bool
+    private(set) var guest: Bool { didSet { publishWidget() } }
     var googleAvailable = false
 
     private let defaults = UserDefaults.standard
@@ -40,7 +41,11 @@ final class AppStore {
         guest = defaults.bool(forKey: "loba-guest")
         learner = Learner(defaults.dictionary(forKey: "loba-learner"))
         tick()
+        publishWidget()
     }
+
+    /// The home-screen widgets show the streak and today's XP of whoever is learning on this phone.
+    private func publishWidget() { WidgetBridge.publish(state, started: admitted && state.onboarded) }
 
     var units: [Unit] { catalog.units(state.lang) }
     var language: Language? { catalog.languages.first { $0.code == state.lang } }
@@ -220,7 +225,7 @@ enum Reminder {
         if on { on = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false }
         if on {
             let content = UNMutableNotificationContent()
-            content.title = L("Loba t’attend !", "Loba is waiting!")
+            content.title = L("Kapi t’attend !", "Kapi is waiting!")
             content.body = L("Cinq minutes suffisent pour garder ta série.", "Five minutes is enough to keep your streak.")
             content.sound = .default
             let trigger = UNCalendarNotificationTrigger(dateMatching: DateComponents(hour: 19, minute: 0), repeats: true)

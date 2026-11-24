@@ -121,9 +121,11 @@ struct SunRays: View {
 struct GoalRing: View {
     var value: Double
     var size: CGFloat = 58
+    /// The unfilled part of the ring: pale on a coloured ground, a paper line on white.
+    var track: Color = .white.opacity(0.28)
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.28), lineWidth: 8)
+            Circle().stroke(track, lineWidth: 8)
             Circle().trim(from: 0, to: max(0.001, min(1, value))).stroke(Color.sun, style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(-90)).opacity(value > 0 ? 1 : 0)
             Art(name: value >= 1 ? "star" : "bolt", size: size * 0.42)
         }

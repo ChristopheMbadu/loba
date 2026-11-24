@@ -35,7 +35,7 @@ struct PhrasebookView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Text("🇨🇩  LOBA").font(.text(16, .heavy))
+                    Text("🇨🇩  CongoLingo").font(.text(16, .heavy))
                     Spacer()
                     Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title) }
                         .accessibilityLabel(L("Fermer", "Close"))
@@ -46,11 +46,11 @@ struct PhrasebookView: View {
                         Text(L("Prépare tes cartes pour Devine le mot.", "Build your deck for Guess the Word.")).font(.text(16))
                     }
                     Spacer()
-                    LobaView(mood: .wave, size: 84)
+                    KapiView(height: 84)
                 }
                 KubaBand(height: 9).clipShape(Capsule())
                 HStack {
-                    modeButton(L("Cartes Loba", "Loba cards"), art: "cards", active: !writing) { writing = false }
+                    modeButton(L("Cartes CongoLingo", "CongoLingo cards"), art: "cards", active: !writing) { writing = false }
                     modeButton(L("Écrire", "Write my own"), art: "book", active: writing) { writing = true }
                 }
                 HStack {
@@ -104,7 +104,7 @@ struct PhrasebookView: View {
                 }
             }.padding(20).readable(1040)
         }.scrollDismissesKeyboard(.interactively)
-        .foregroundStyle(Color.ink).background(Color.skyTint.ignoresSafeArea())
+        .foregroundStyle(Color.ink).background(RaffiaGround())
         .onAppear { entries = Notebook.read(key) }
     }
 

@@ -66,7 +66,7 @@ private struct MagazineCover: View {
         .aspectRatio(1.5,contentMode:.fit)
         .clipShape(RoundedRectangle(cornerRadius:26))
         .overlay(alignment:.topLeading) {
-            Text("LOBA • EXPLORER").font(.text(10,.heavy)).tracking(1)
+            Text("CONGOLINGO • EXPLORER").font(.text(10,.heavy)).tracking(1)
                 .foregroundStyle(Color.ink).padding(.horizontal,10).padding(.vertical,6)
                 .background(Capsule().fill(Color.white.opacity(0.94))).padding(12)
         }

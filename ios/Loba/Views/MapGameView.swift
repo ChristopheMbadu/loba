@@ -31,7 +31,7 @@ struct MapGameView: View {
             }
         }
         .readable(Tablet.shared.wide ? 1240 : 720)
-        .background(Color.white.ignoresSafeArea())
+        .background(RaffiaGround())
         .onAppear {
             Satellite.shared.load()
             #if DEBUG
@@ -233,7 +233,7 @@ private struct MapHub: View {
 
     @ViewBuilder private func rest(_ ui: UiLang, _ stars: [String: Int], _ stamps: [String], _ next: MapRegion?, _ expertOpen: Bool) -> some View {
                 HStack(spacing: 4) {
-                    LobaView(mood: .wave, size: 92)
+                    FriendView(clip: .bonoboWelcome, size: 96, pause: 1.2)
                     Bubble { Text(L("Remets chaque province à sa place et découvre notre pays.", "Put every province back in its place and discover our country.")).font(.text(15, .bold)).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true) }
                 }
                 VStack(alignment: .leading, spacing: 8) {
@@ -476,7 +476,7 @@ private struct MapPuzzle: View {
             ScrollView {
                 VStack(spacing: 12) {
                     MapCanvas(window: window, labels: ids.count <= 6 ? Set(ids) : [], tone: { ids.contains($0) ? .placed : .quiet }).frame(maxHeight: 300)
-                    HStack(spacing: 0) { LobaView(mood: .cheer, size: 96); MapStars(n: stars, size: 44) }
+                    HStack(spacing: 0) { FriendView(clip: .bonoboCorrect, size: 100); MapStars(n: stars, size: 44) }
                     Text(region != nil ? L("Région terminée !", "Region complete!") : L("Tu connais tout le Congo !", "You know all of Congo!")).font(.display(28)).foregroundStyle(Color.ink).multilineTextAlignment(.center)
                     Text("+\(xp ?? 0) XP").font(.display(20)).foregroundStyle(Color.sunShade).padding(.horizontal, 18).padding(.vertical, 6).background(Capsule().fill(Color.sunTint))
                     Button(L("Petit quiz sur ces provinces", "Quick quiz on these provinces")) { go(.quiz(Array(ids.shuffled().prefix(6)))) }.buttonStyle(.chunky(.sun))
@@ -555,7 +555,7 @@ private struct MapQuiz: View {
                 }
             } else if total > 0 {
                 Spacer()
-                LobaView(mood: score * 2 >= total ? .cheer : .happy, size: 150)
+                FriendView(clip: score * 2 >= total ? .elephantCompleted : .bonoboTryAgain, size: 156)
                 Text(L("Ton score", "Your score")).font(.display(28)).foregroundStyle(Color.ink)
                 (Text("\(score)").font(.display(64)).foregroundColor(.leafShade) + Text(" / \(total)").font(.display(28)).foregroundColor(.muted))
                 Spacer()
@@ -620,7 +620,7 @@ private struct MapAtlas: View {
 
     @ViewBuilder private var facts: some View {
                 if let id { FactCard(p: drc.province(id), full: true).id(id) } else {
-                    HStack(spacing: 4) { LobaView(mood: .think, size: 84); Bubble { Text(L("Touche une province.", "Tap a province.")).font(.text(15, .bold)).foregroundStyle(Color.ink2) } }
+                    HStack(spacing: 4) { FriendView(clip: .pangolinThinking, size: 88, pause: 0.6); Bubble { Text(L("Touche une province.", "Tap a province.")).font(.text(15, .bold)).foregroundStyle(Color.ink2) } }
                 }
                 Flow(spacing: 6) {
                     ForEach(drc.regions) { r in Text(r.name(store.state.ui)).font(.text(13, .heavy)).foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 4).background(Capsule().fill(r.tint)) }

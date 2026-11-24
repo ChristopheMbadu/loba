@@ -55,7 +55,7 @@ struct GuessWordGame: View {
 
     private var backdrop: Color {
         if let feedback { return feedback ? Color(hex: "087844") : Color(hex: "BA3044") }
-        return horizontal ? Color(hex: "143957") : Color.skyTint
+        return horizontal ? Color(hex: "143957") : Color.paper
     }
 
     private var content: some View {
@@ -72,7 +72,7 @@ struct GuessWordGame: View {
             Spacer()
             switch phase {
             case .intro:
-                LobaView(mood: .wave, size: 88)
+                FriendView(clip: .bonoboWelcome, size: 96, pause: 1.2)
                 KubaBand(height: 8).frame(maxWidth: 170).clipShape(Capsule())
                 Text(L("Devine le mot", "Guess the word")).font(.display(32))
                 Text(L("Tiens le téléphone contre ton front, écran vers ton partenaire. Ton partenaire décrit le mot sans le dire. Devine-le dans la langue que tu apprends.", "Hold the phone to your forehead with the screen facing your partner. They describe the word without saying it. Guess it aloud in the language you’re learning."))
@@ -111,13 +111,18 @@ struct GuessWordGame: View {
                 }
             case .countdown:
                 Text(L("Prêt ?", "Ready?")).font(.display(24))
-                Text(String(count)).font(.display(64)).monospacedDigit()
+                GuessBeat {
+                    Text(count == 0 ? L("Partez !", "Go!") : String(count))
+                        .font(.display(count == 0 ? 28 : 58)).monospacedDigit()
+                }.id(count)
             case .playing:
                 let word = deck[index]
                 if let feedback {
-                    Image(systemName: feedback ? "checkmark.circle.fill" : "xmark.circle.fill")
-                        .font(.system(size: 54, weight: .bold))
-                    Text(feedback ? L("Trouvé !", "Got it!") : L("Raté !", "Missed!"))
+                    GuessBeat(direction: feedback ? 1 : -1) {
+                        Image(systemName: feedback ? "checkmark" : "arrow.turn.up.right")
+                            .font(.system(size: 44, weight: .bold))
+                    }
+                    Text(feedback ? L("Trouvé !", "Got it!") : L("Passé !", "Passed!"))
                         .font(.display(46))
                     Text(word.term).font(.text(20, .heavy))
                 } else {
@@ -197,9 +202,9 @@ struct GuessWordGame: View {
         .task(id: scenePhase == .active && horizontal) {
             guard scenePhase == .active, horizontal else { return }
             while phase == .countdown {
-                Sfx.play(.tick)
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                if count > 1 { count -= 1 } else { Sfx.play(.pop); phase = .playing }
+                if count == 0 { Sfx.play(.coin) } else { Sfx.play(.tile, 3 - count) }
+                do { try await Task.sleep(for: .milliseconds(count == 0 ? 450 : 1000)) } catch { return }
+                if count == 0 { phase = .playing } else { count -= 1 }
             }
             while phase == .playing {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
@@ -232,13 +237,36 @@ struct GuessWordGame: View {
         feedback = correct
         if correct {
             scored += 1
-            Sfx.play(.correct)
+            Sfx.play(.correct, min(scored, 5))
             Haptic.success()
         } else {
             missed.append(deck[index])
-            Sfx.play(.tick)
+            Sfx.play(.whoosh)
             Haptic.thud()
         }
 
+    }
+}
+
+/// A quick tilt settles into a steady badge while the outer ring expands.
+private struct GuessBeat<Content: View>: View {
+    var direction: Double = 0
+    @ViewBuilder var content: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var settled = false
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.sun.opacity(0.6), lineWidth: 3)
+                .scaleEffect(reduceMotion || settled ? 1 : 0.72)
+            content()
+                .scaleEffect(reduceMotion || settled ? 1 : 0.7)
+                .rotation3DEffect(.degrees(reduceMotion || settled ? 0 : direction * 55), axis: (x: 1, y: 0, z: 0))
+        }
+        .foregroundStyle(Color.white)
+        .frame(width: 94, height: 94)
+        .onAppear {
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.38, bounce: 0.25)) { settled = true }
+        }
     }
 }

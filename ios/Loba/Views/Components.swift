@@ -14,7 +14,7 @@ extension Color {
     static let coral = Color(hex: "f0524f"), coralShade = Color(hex: "c93a3c"), coralTint = Color(hex: "ffe3e1")
     static let plum = Color(hex: "8b5cf6"), plumShade = Color(hex: "6d3fe0")
     static let ink = Color(hex: "2a2540"), ink2 = Color(hex: "5b5670"), muted = Color(hex: "8f8aa3")
-    static let line = Color(hex: "ece5db"), lineShade = Color(hex: "ddd3c4"), surface = Color(hex: "f9f5ef")
+    static let line = Color(hex: "eee0c8"), lineShade = Color(hex: "dcc9a8"), surface = Color(hex: "fbf1df")
     static let cocoa = Color(hex: "5a3a22"), paper = Color(hex: "fff6e6"), sand = Color(hex: "f3e3c3")
 }
 
@@ -217,15 +217,15 @@ struct StatsBar: View {
                     .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(BackgroundMusic.shared.mutedAll ? Color.muted : Color.sky)
                     .frame(width: 44, height: 44)
-                    .background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L(BackgroundMusic.shared.mutedAll ? "Activer le son" : "Couper le son", BackgroundMusic.shared.mutedAll ? "Unmute audio" : "Mute audio"))
             .accessibilityValue(L(BackgroundMusic.shared.mutedAll ? "Son coupé" : "Son activé", BackgroundMusic.shared.mutedAll ? "Muted" : "Sound on"))
         }
-        .padding(.horizontal, 20).padding(.vertical, 10)
-        .background(.white)
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 2) }
+        .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 14)
+        .background(Color.paper)
+        .overlay(alignment: .bottom) { KubaBand(color: .cocoa, background: .sand, height: 8).opacity(0.9) }
     }
 
     private func stat(_ art: String, _ value: String, _ color: Color) -> some View {

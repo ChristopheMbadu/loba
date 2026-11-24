@@ -2,7 +2,7 @@ import AVFoundation
 import UIKit
 import Observation
 
-/// Loba's sounds: the same likembe, ngoma and shaker cues as the website, recorded from its synthesizer.
+/// Bundled interface and game cues for CongoLingo.
 enum Sfx {
     enum Cue: String {
         case tap, pop, whoosh, wrong, heart, coin, chest, tick, complete, streak, splash, call, drum, shaker
@@ -67,22 +67,43 @@ enum Voice {
     private static var statusObservation: NSKeyValueObservation?
     private static var player: AVPlayer?
 
-    static func say(_ word: Word, automatic: Bool = false) {
-        guard !BackgroundMusic.shared.mutedAll, (!automatic || AppStore.shared.state.voice), let id = word.audio else { return }
+    private static var didFinish: ((Bool) -> Void)?
+    private static var failed: NSObjectProtocol?
+
+    static func say(_ word: Word, automatic: Bool = false, finished: ((Bool) -> Void)? = nil) {
+        guard !BackgroundMusic.shared.mutedAll, (!automatic || AppStore.shared.state.voice), let id = word.audio else { finished?(false); return }
         stop()
+        didFinish = finished
         BackgroundMusic.shared.voice(true)
         let item = AVPlayerItem(url: API.audioURL(id))
         player = AVPlayer(playerItem: item)
-        statusObservation = item.observe(\.status, options: [.new]) { item, _ in
-            if item.status == .failed { Task { @MainActor in BackgroundMusic.shared.voice(false) } }
+        statusObservation = item.observe(\.status, options: [.initial, .new]) { item, _ in
+            if item.status == .failed { Task { @MainActor in if player?.currentItem === item { stop() } } }
+        }
+        failed = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { _ in
+            Task { @MainActor in if player?.currentItem === item { stop() } }
         }
         completion = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in
-            Task { @MainActor in BackgroundMusic.shared.voice(false) }
+            Task { @MainActor in if player?.currentItem === item { finish(true) } }
         }
         player?.play()
     }
 
-    static func stop() { statusObservation?.invalidate(); statusObservation = nil; player?.pause(); player = nil; if let completion { NotificationCenter.default.removeObserver(completion) }; completion = nil; BackgroundMusic.shared.voice(false) }
+    static func stop() { finish(false) }
+
+    private static func finish(_ heard: Bool) {
+        statusObservation?.invalidate()
+        statusObservation = nil
+        for observer in [completion, failed].compactMap({ $0 }) { NotificationCenter.default.removeObserver(observer) }
+        completion = nil
+        failed = nil
+        player?.pause()
+        player = nil
+        let callback = didFinish
+        didFinish = nil
+        BackgroundMusic.shared.voice(false)
+        callback?(heard)
+    }
 }
 
 enum Haptic {
@@ -92,25 +113,22 @@ enum Haptic {
     static func error() { guard AppStore.shared.state.sound, !UserDefaults.standard.bool(forKey:"loba-mute-all") else { return }; UINotificationFeedbackGenerator().notificationOccurred(.error) }
 }
 
-/// A shuffled Studio playlist, scoped to browsing and paused whenever a teacher speaks.
+/// Offline Congolese game groove or instrumental tracks, paused during spoken lessons.
 @MainActor @Observable
 final class BackgroundMusic {
     static let shared = BackgroundMusic()
     var enabled = UserDefaults.standard.object(forKey: "loba-background-music") as? Bool ?? true
     var mutedAll = UserDefaults.standard.bool(forKey:"loba-mute-all")
-    var style = UserDefaults.standard.string(forKey:"loba-music-style") ?? "traditional"
+    var style = UserDefaults.standard.string(forKey:"loba-music-style") == "instrumental" ? "instrumental" : "groove"
     private let instrumentals = ["game-music-1", "game-music-2", "game-music-3"]
-    private var playlist: [String] { style == "instrumental" ? instrumentals : tracks }
+    private var playlist: [String] { style == "instrumental" ? instrumentals : ["kapi-river-groove"] }
     private var player: AVPlayer?
-    private var tracks: [String] = []
     private var remaining: [String] = []
     private var current = UserDefaults.standard.string(forKey:"loba-last-background-song") ?? ""
     private var browsing = false
     private var front = true
     private var speaking = false
-    private var inLibrary = false
     private var interrupted = false
-    private var lastFetch = Date.distantPast
     private var observers: [NSObjectProtocol] = []
     private var completion: NSObjectProtocol?
 
@@ -128,51 +146,30 @@ final class BackgroundMusic {
     func toggle() {
         enabled.toggle(); interrupted = false
         UserDefaults.standard.set(enabled, forKey: "loba-background-music")
-        if !enabled { SongLibrary.shared.pause() }
         sync()
     }
     func toggleMute() {
         mutedAll.toggle()
         UserDefaults.standard.set(mutedAll,forKey:"loba-mute-all")
-        if mutedAll { Sfx.stopAll(); Voice.stop(); SongLibrary.shared.pause() }
+        if mutedAll { Sfx.stopAll(); Voice.stop() }
         sync()
     }
     func setStyle(_ value: String) {
-        guard ["traditional", "instrumental"].contains(value), style != value else { return }
+        guard ["groove", "instrumental"].contains(value), style != value else { return }
         style = value; UserDefaults.standard.set(value,forKey:"loba-music-style")
-        SongLibrary.shared.pause(); inLibrary = false
         player?.pause(); player = nil; remaining = []; interrupted = false
-        if value == "traditional" { Task { await refresh() } }
         sync()
     }
-    func browse(_ value: Bool) { browsing = value; if value { Task { await refresh() } }; sync() }
+    func browse(_ value: Bool) { browsing = value; sync() }
     func foreground(_ value: Bool) {
-        if value && !front && !inLibrary {
+        if value && !front {
             player?.pause(); player = nil; remaining = []
         }
         front = value
-        SongLibrary.shared.foreground(value)
-        if value { Task { await refresh() } }
         sync()
     }
-    func library(_ value: Bool) { inLibrary = value; sync() }
-    func voice(_ value: Bool) { speaking = value; SongLibrary.shared.voice(value); sync() }
-    private var wanted: Bool { enabled && !mutedAll && front && !inLibrary && !speaking && !interrupted && !AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint }
-    private func refresh() async {
-        guard Date().timeIntervalSince(lastFetch) > 60 else { return }
-        lastFetch = Date()
-        do {
-            var request = URLRequest(url: API.url("/api/v1/music")); request.timeoutInterval = 12
-            let (data,response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200,
-                  let json = try JSONSerialization.jsonObject(with: data) as? [String:Any], let rows = json["tracks"] as? [[String:Any]] else { return }
-            tracks = rows.compactMap { row in guard let id = row["id"] as? String, UUID(uuidString:id) != nil else { return nil }; return id }
-            if style != "traditional" { return }
-            remaining = []
-            if !tracks.contains(current) { player?.pause(); player = nil; current = "" }
-            sync()
-        } catch { /* Music must never block learning when offline. */ }
-    }
+    func voice(_ value: Bool) { speaking = value; sync() }
+    private var wanted: Bool { enabled && !mutedAll && front && !speaking && !interrupted && !AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint }
     private func sync() {
         guard wanted else { player?.pause(); return }
         if player == nil { next() } else { player?.play() }
@@ -186,11 +183,7 @@ final class BackgroundMusic {
         current = remaining.removeFirst()
         UserDefaults.standard.set(current,forKey:"loba-last-background-song")
         if let completion { NotificationCenter.default.removeObserver(completion) }
-        let url: URL
-        if style == "instrumental" {
-            guard let bundled = Bundle.main.url(forResource:current,withExtension:"wav") else { return }
-            url = bundled
-        } else { url = API.url("/api/v1/music/" + current) }
+        guard let url = Bundle.main.url(forResource: current, withExtension: "wav") else { return }
         let item = AVPlayerItem(url:url)
         player = AVPlayer(playerItem:item); player?.volume = 0.16
         completion = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object:item, queue:.main) { [weak self] _ in

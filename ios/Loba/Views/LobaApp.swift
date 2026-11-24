@@ -43,7 +43,8 @@ struct RootView: View {
         .task {
             // Long enough to be seen. Someone already known to this phone goes straight in; otherwise wait
             // for the server's answer (a session may exist), but never more than a few seconds.
-            try? await Task.sleep(for: .seconds(DebugFlags.quick ? 0 : 3.6))
+            // The brand settles at 3.6 seconds. Hold it for one more second.
+            try? await Task.sleep(for: .seconds(DebugFlags.quick ? 0 : 4.6))
             for _ in 0..<30 where !store.admitted && !store.ready { try? await Task.sleep(for: .seconds(0.1)) }
             withAnimation(.easeInOut(duration: 0.4)) { launched = true }
         }
@@ -64,7 +65,7 @@ enum DebugFlags {
 }
 
 #if DEBUG
-/// For screenshots while developing: `-demo` skips sign-in and onboarding, `-screen story|lesson|practice` opens that screen.
+/// For screenshots while developing: `-demo` skips sign-in and onboarding, `-screen lesson|practice` opens that screen.
 struct DebugLaunch: ViewModifier {
     @Environment(AppStore.self) private var store
     @State private var cover: String?
@@ -75,8 +76,9 @@ struct DebugLaunch: ViewModifier {
             .onAppear {
                 guard ProcessInfo.processInfo.arguments.contains("-demo") else { return }
                 store.continueAsGuest()
-                if !store.state.onboarded { store.finishOnboarding(lang: "ln", goal: 20) }
-                if ["story", "lesson", "build", "review", "puzzle", "puzzles", "map", "songs", "phrasebook", "guess"].contains(Self.screen ?? "") { cover = Self.screen }
+                // `-screen onboarding` stops on the two questions asked before the first lesson.
+                if !store.state.onboarded && Self.screen != "onboarding" { store.finishOnboarding(lang: "ln", goal: 20) }
+                if ["lesson", "build", "review", "puzzle", "puzzles", "map", "phrasebook", "guess", "widgets", "widgets2", "basics"].contains(Self.screen ?? "") { cover = Self.screen }
                 // `-landscape` turns an iPad on its side and `-portrait` stands it back up, for screenshots.
                 let args = ProcessInfo.processInfo.arguments
                 if args.contains("-landscape") || args.contains("-portrait"), let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
@@ -84,8 +86,8 @@ struct DebugLaunch: ViewModifier {
                 }
             }
             .fullScreenCover(item: $cover) { name in
-                if name == "story" { StoryView() }
-                else if name == "songs" { SongGarden() }
+                if name == "basics" { BasicsGame() }
+                else if name == "widgets" || name == "widgets2" { WidgetGallery(second: name == "widgets2") }
                 else if name == "phrasebook" { PhrasebookView(key: Notebook.key(store), words: Rules.unlockedWords(store.state, store.units).filter(\.guessWord), ui: store.state.ui) }
                 else if name == "guess" { GuessWordGame(words: Rules.unlockedWords(store.state, store.units).filter(\.guessWord), ui: store.state.ui, notebook: Notebook.key(store)) }
                 else if name == "map" { MapGameView() }
@@ -97,6 +99,50 @@ struct DebugLaunch: ViewModifier {
 }
 
 extension String: @retroactive Identifiable { public var id: String { self } }
+
+/// Every look of the home-screen widgets at their real sizes (`-screen widgets`, `-screen widgets2`),
+/// because a widget cannot be put on a home screen from the command line.
+struct WidgetGallery: View {
+    var second = false
+
+    static func sample(_ mood: WidgetMoment.Mood, french: Bool) -> WidgetMoment {
+        let calendar = Calendar.current, today = calendar.startOfDay(for: .now)
+        func at(_ hour: Int) -> Date { calendar.date(bySettingHour: hour, minute: 0, second: 0, of: today) ?? today }
+        let now = WidgetMoment.dayKey(today), yesterday = WidgetMoment.dayKey(today.addingTimeInterval(-86_400))
+        var s = WidgetSnapshot(streak: 12, lastActiveDay: yesterday, goal: 20, xpDay: yesterday, xp: 30, french: french, started: true)
+        switch mood {
+        case .away: return WidgetMoment(nil, at: at(9))
+        case .fresh: s.streak = 0; s.lastActiveDay = nil; return WidgetMoment(s, at: at(10))
+        case .hello: return WidgetMoment(s, at: at(9))
+        case .waiting: return WidgetMoment(s, at: at(14))
+        case .worried: return WidgetMoment(s, at: at(18))
+        case .lastCall: return WidgetMoment(s, at: at(22))
+        case .proud: s.streak = 13; s.lastActiveDay = now; s.xpDay = now; s.xp = 25; return WidgetMoment(s, at: at(15))
+        case .rest: s.streak = 13; s.lastActiveDay = now; s.xpDay = now; s.xp = 25; return WidgetMoment(s, at: at(22))
+        }
+    }
+
+    var body: some View {
+        let moods = WidgetMoment.Mood.allCases, half = Array(second ? moods.suffix(4) : moods.prefix(4))
+        VStack(spacing: 12) {
+            ForEach(half, id: \.self) { mood in
+                let moment = Self.sample(mood, french: AppStore.shared.state.ui == .fr)
+                HStack(spacing: 12) {
+                    face(mood, width: 158) { StreakFaceSmall(moment: moment) }
+                    face(mood, width: 338) { StreakFaceMedium(moment: moment) }
+                }
+                .scaleEffect(0.74).frame(width: 508 * 0.74, height: 158 * 0.74)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(hex: "d9d2c4"))
+    }
+
+    private func face(_ mood: WidgetMoment.Mood, width: CGFloat, @ViewBuilder content: () -> some View) -> some View {
+        content().padding(16).frame(width: width, height: 158)
+            .background { WidgetRiverBackground() }
+            .clipShape(RoundedRectangle(cornerRadius: 23))
+    }
+}
 #endif
 
 // MARK: - Welcome
@@ -104,7 +150,6 @@ extension String: @retroactive Identifiable { public var id: String { self } }
 struct LandingView: View {
     @Environment(AppStore.self) private var store
     @State private var auth: AuthView.Mode?
-    @State private var story = false
     @State private var greeting = 0
     @State private var appeared = false
     @State private var bob = false
@@ -115,30 +160,32 @@ struct LandingView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("loba").font(.display(30)).foregroundStyle(Color.sky)
-                Spacer()
-                UiSwitch()
-            }
-            .padding(.horizontal, 24).padding(.top, 8)
-
+        GeometryReader { geo in
             if Tablet.shared.wide {
                 HStack(spacing: 40) {
-                    hero.scaleEffect(1.25).frame(maxWidth: .infinity)
-                    VStack(spacing: 28) { pitch; actions }.frame(maxWidth: 460).frame(maxWidth: .infinity)
+                    scene(height: min(geo.size.height * 0.72, 560)).clipShape(RoundedRectangle(cornerRadius: 36)).frame(maxWidth: .infinity)
+                    VStack(spacing: 28) { topBar; pitch; actions }.frame(maxWidth: 460).frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, 40).frame(maxWidth: 1100).frame(maxHeight: .infinity)
+                .padding(.horizontal, 40).frame(maxWidth: 1100).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Spacer(minLength: 12)
-                hero
-                Spacer(minLength: 12)
-                pitch.readable(560)
-                Spacer(minLength: 16)
-                actions.readable(520)
+                // The land fills the top of the screen; the words are a sheet of paper laid over its foot.
+                VStack(spacing: 0) {
+                    GeometryReader { land in scene(height: land.size.height + 28) }.ignoresSafeArea(edges: .top)
+                        .overlay(alignment: .top) { topBar.padding(.horizontal, 20).padding(.top, 6) }
+                    VStack(spacing: 18) {
+                        pitch.readable(560)
+                        actions.readable(520)
+                    }
+                    .padding(.top, 28)
+                    .frame(maxWidth: .infinity)
+                    .background(alignment: .top) {
+                        UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30).fill(Color.paper).ignoresSafeArea(edges: .bottom)
+                            .overlay(alignment: .top) { KubaBand(color: .cocoa, background: .sand, height: 12).padding(.horizontal, 30).offset(y: 8) }
+                    }
+                }
             }
         }
-        .background(Color.white)
+        .background(Color.paper.ignoresSafeArea())
         .onAppear {
             withAnimation(.spring(duration: 0.6, bounce: 0.4)) { appeared = true }
             withAnimation(.easeInOut(duration: 1.7).repeatForever(autoreverses: true)) { bob = true }
@@ -150,22 +197,31 @@ struct LandingView: View {
             }
         }
         .sheet(item: $auth) { AuthView(mode: $0) }
-        .fullScreenCover(isPresented: $story) { StoryView() }
+        #if DEBUG
+        .onAppear { if ProcessInfo.processInfo.arguments.contains("-signup") { auth = .signup } }
+        #endif
     }
 
-    private var hero: some View {
-            ZStack(alignment: .topLeading) {
-                Circle().fill(LinearGradient(colors: [Color(hex: "cfeafd"), Color.skyTint, Color(hex: "fff3d6")], startPoint: .top, endPoint: .bottom)).frame(width: 290, height: 290)
-                    .overlay(alignment: .topTrailing) {
-                        ZStack { SunRays().frame(width: 118, height: 118); Circle().fill(Color.sun).frame(width: 64, height: 64).shadow(color: .sun.opacity(0.6), radius: 16) }
-                            .padding(.top, 18).padding(.trailing, 14)
-                    }
-                    .overlay { DaySky().clipShape(Circle()) }
-                    .overlay(alignment: .bottom) { River().frame(height: 96).clipShape(Circle().size(width: 290, height: 290).offset(y: -194)) }
-                    .overlay(alignment: .bottom) { Pirogue().frame(width: 250, height: 52).offset(y: -46) }
-                    .overlay { LobaView(mood: .wave, size: 180).offset(y: -8 + (bob ? -3 : 3)).rotationEffect(.degrees(bob ? -1.5 : 1.5), anchor: .bottom) }
-                    .overlay(alignment: .bottom) { Pirogue(front: true).frame(width: 250, height: 52).offset(y: -46 + (bob ? -3 : 3)).rotationEffect(.degrees(bob ? -1.5 : 1.5), anchor: .bottom) }
-                let g = greetings[greeting % greetings.count]
+    private var topBar: some View {
+        HStack {
+            Text("CongoLingo").font(.display(30)).foregroundStyle(Color.ink)
+                .padding(.horizontal, 14).padding(.vertical, 4).patch(.paper, radius: 16, lift: 3).rotationEffect(.degrees(-2))
+            Spacer()
+            UiSwitch()
+        }
+    }
+
+    /// Kapi arriving by pirogue.
+    private func scene(height: CGFloat) -> some View {
+        let water: CGFloat = 0.34, g = greetings[greeting % greetings.count]
+        return ZStack(alignment: .bottom) {
+            HomeRiverBackground()
+            ZStack(alignment: .bottom) {
+                Pirogue().frame(width: 250, height: 52)
+                KapiView(height: 176).offset(y: -17 + (bob ? -3 : 3)).rotationEffect(.degrees(bob ? -1.5 : 1.5), anchor: .bottom)
+                Pirogue(front: true).frame(width: 250, height: 52).offset(y: bob ? -3 : 3).rotationEffect(.degrees(bob ? -1.5 : 1.5), anchor: .bottom)
+            }
+            .overlay(alignment: .topLeading) {
                 Bubble {
                     VStack(spacing: 0) {
                         Text(g.0).font(.display(24)).foregroundStyle(Color.skyShade)
@@ -174,15 +230,19 @@ struct LandingView: View {
                 }
                 .id(greeting)
                 .transition(.scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity))
-                .offset(x: -18, y: 4)
+                .offset(x: 18, y: -62)
             }
-            .scaleEffect(appeared ? 1 : 0.85).opacity(appeared ? 1 : 0)
+            .offset(x: 50)
+            .padding(.bottom, height * water * 0.42)
+            .scaleEffect(appeared ? 1 : 0.85, anchor: .bottom).opacity(appeared ? 1 : 0)
+        }
+        .frame(height: height).frame(maxWidth: .infinity).clipped()
     }
 
     private var pitch: some View {
             VStack(spacing: 10) {
                 Text(L("Parle enfin la langue de la famille.", "Finally speak the family language."))
-                    .font(.display(32)).foregroundStyle(Color.ink).multilineTextAlignment(.center).minimumScaleFactor(0.8)
+                    .font(.display(30)).foregroundStyle(Color.ink).multilineTextAlignment(.center).minimumScaleFactor(0.8)
                 Text(L("Les langues du Congo, cinq minutes par jour. Gratuit, sans pub.", "The languages of Congo, five minutes a day. Free, no ads."))
                     .font(.text(17)).foregroundStyle(Color.ink2).multilineTextAlignment(.center)
             }
@@ -193,11 +253,8 @@ struct LandingView: View {
             VStack(spacing: 10) {
                 Button(L("Commencer", "Get started")) { auth = .signup }.buttonStyle(.chunky(.green))
                 Button(L("J’ai déjà un compte", "I already have an account")) { auth = .login }.buttonStyle(.chunky(.outline))
-                HStack(spacing: 18) {
-                    Button { story = true } label: { Label(L("Lire un conte", "Read a folktale"), systemImage: "book.fill") }
-                    Button(L("Plus tard, sans compte", "Later, without an account")) { store.continueAsGuest() }
-                }
-                .font(.text(14, .bold)).foregroundStyle(Color.ink2).padding(.top, 4)
+                Button(L("Plus tard, sans compte", "Later, without an account")) { store.continueAsGuest() }
+                .font(.text(14, .bold)).foregroundStyle(Color.cocoa).padding(.top, 4)
             }
             .padding(.horizontal, 24).padding(.bottom, 12)
     }
@@ -278,11 +335,18 @@ struct AuthView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .bottom, spacing: 4) {
-                    LobaView(mood: mode == .signup ? .happy : .wave, size: 92)
-                    Bubble { Text(mode == .signup ? L("Enchanté !", "Nice to meet you!") : L("Te revoilà !", "Welcome back!")).font(.text(16, .bold)).foregroundStyle(Color.ink) }
-                        .padding(.bottom, 26)
+                ZStack(alignment: .bottomLeading) {
+                    Scenery(water: 0).frame(height: 150)
+                    HStack(alignment: .bottom, spacing: 4) {
+                        KapiView(mood: mode == .signup ? .cheer : .hello, height: 104)
+                        Bubble { Text(mode == .signup ? L("Enchanté !", "Nice to meet you!") : L("Te revoilà !", "Welcome back!")).font(.text(16, .bold)).foregroundStyle(Color.ink) }
+                            .padding(.bottom, 34)
+                    }
+                    .padding(.leading, 10)
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 24))
+                .overlay(alignment: .bottom) { KubaBand(color: .cocoa, background: .sand, height: 10).padding(.horizontal, 18).offset(y: 5) }
+                .padding(.bottom, 4)
                 Text(mode == .signup ? L("Crée ton compte", "Create your account") : L("Connexion", "Sign in")).font(.display(30)).foregroundStyle(Color.ink)
                 Text(mode == .signup ? L("Ta progression te suit sur tous tes appareils.", "Your progress follows you on every device.") : L("Reprends là où tu t’es arrêté.", "Pick up where you left off."))
                     .font(.text(16)).foregroundStyle(Color.ink2)
@@ -300,6 +364,10 @@ struct AuthView: View {
                     Text(L("Mot de passe", "Password")).font(.text(15, .bold)).foregroundStyle(Color.ink)
                     SecureField(mode == .signup ? L("8 caractères ou plus", "8 characters or more") : "", text: $password)
                         .textContentType(mode == .signup ? .newPassword : .password).fieldStyle()
+                }
+                if mode == .login {
+                    Link(L("Mot de passe oublié ?", "Forgot password?"),
+                         destination: API.origin.appendingPathComponent("reset-password").appending(queryItems: [URLQueryItem(name: "lang", value: store.state.ui.rawValue)]))
                 }
                 if !error.isEmpty {
                     Text(error).font(.text(15, .bold)).foregroundStyle(Color.coralShade).padding(12).frame(maxWidth: .infinity, alignment: .leading)
@@ -324,7 +392,7 @@ struct AuthView: View {
             .padding(24)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color.white)
+        .background(Color.paper)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(busy)
         .onDisappear { google.cancel() }
@@ -358,7 +426,7 @@ struct AuthView: View {
             Sfx.play(.coin); Haptic.success()
             dismiss()
         } catch let e as APIError {
-            error = e.offline ? L("Impossible de joindre Loba. Vérifie ta connexion.", "Can’t reach Loba. Check your connection.") : e.message
+            error = e.offline ? L("Impossible de joindre CongoLingo. Vérifie ta connexion.", "Can’t reach CongoLingo. Check your connection.") : e.message
             Haptic.error()
         } catch is CancellationError {
         } catch {
@@ -371,8 +439,8 @@ struct AuthView: View {
 extension View {
     func fieldStyle() -> some View {
         font(.text(17)).padding(14)
-            .background(RoundedRectangle(cornerRadius: 14).fill(Color.surface))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.line, lineWidth: 2))
+            .background(RoundedRectangle(cornerRadius: 14).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.cocoa.opacity(0.28), lineWidth: 2))
     }
 }
 
@@ -468,7 +536,7 @@ struct OnboardingView: View {
         VStack(spacing: 0) {
             HStack {
                 if step == 1 { Button { withAnimation { step = 0 } } label: { Image(systemName: "chevron.left").font(.system(size: 20, weight: .heavy)).foregroundStyle(Color.muted) } }
-                Meter(value: step == 0 ? 0.5 : 1, color: .sky, height: 14)
+                LessonTrail(solved: step + 1, total: 3, combo: 0, stumbled: false, last: step == 1)
                 UiSwitch()
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
@@ -476,7 +544,7 @@ struct OnboardingView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .bottom, spacing: 4) {
-                        LobaView(mood: step == 0 ? .wave : .think, size: 96)
+                        FriendView(clip: step == 0 ? .bonoboWelcome : .pangolinThinking, size: 104, pause: 0.8)
                         Bubble {
                             Text(step == 0 ? L("Quelle langue veux-tu apprendre ?", "Which language do you want to learn?") : L("Combien veux-tu apprendre par jour ?", "How much do you want to learn each day?"))
                                 .font(.text(17, .bold)).foregroundStyle(Color.ink)
@@ -522,7 +590,7 @@ struct OnboardingView: View {
             .buttonStyle(.chunky(.green)).disabled(lang.isEmpty).padding(20)
         }
         .readable(640)
-        .background(Color.white)
+        .background(RaffiaGround())
         .onAppear {
             lang = store.catalog.curriculum[store.state.lang] != nil ? store.state.lang : store.catalog.languages.first?.code ?? ""
             goal = store.state.goal
