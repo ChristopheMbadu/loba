@@ -97,7 +97,7 @@ object LobaWidgets {
     fun canPin(context: Context): Boolean = AppWidgetManager.getInstance(context)?.isRequestPinAppWidgetSupported == true
 
     /** Asks the home screen to place the widget; the learner confirms in Android's own sheet. */
-    fun pin(context: Context) {
-        AppWidgetManager.getInstance(context)?.requestPinAppWidget(ComponentName(context, StreakWidget::class.java), null, null)
+    fun pin(context: Context): Boolean {
+        return AppWidgetManager.getInstance(context)?.requestPinAppWidget(ComponentName(context, StreakWidget::class.java), null, null) == true
     }
 }

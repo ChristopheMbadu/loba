@@ -110,6 +110,7 @@ fun PracticeView() {
     var guessing by remember { mutableStateOf(false) }
     var phrasebook by remember { mutableStateOf(false) }
     var map by remember { mutableStateOf(false) }
+    var books by remember { mutableStateOf(false) }
     var basics by remember { mutableStateOf(false) }
 
     val s = AppStore.state
@@ -119,6 +120,9 @@ fun PracticeView() {
     val listen = s.voice && pool.count { it.audio != null } >= 4
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readable(720.dp).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         PageHead(L("Pratique", "Practice"), L("La pratique ne coûte jamais de cœurs. Les mots ratés reviennent plus souvent.", "Practice never costs hearts. Words you miss come back more often.")) { OkapiView(OkapiMood.IDLE, 78.dp) }
+        if (s.lang == "ln") {
+            TileCard("book", SunTint, L("Livres pour enfants", "Kids’ storybooks"), L("Lire en lingala de Kinshasa", "Read in Kinshasa Lingala")) { books = true }
+        }
         Tile(onClick = { basics = true }) {
             Box(Modifier.size(68.dp).background(SkyTint, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) { Text("123", style = displayFont(24), color = SkyShade) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -158,6 +162,7 @@ fun PracticeView() {
     }
 
     mode?.let { m -> FullScreenCover(onDismiss = { mode = null }) { LessonView(LessonMode.Practice(m), onClose = { mode = null }) } }
+    if (books) FullScreenCover(onDismiss = { books = false }) { KidsBooksView { books = false } }
     if (basics) FullScreenCover(onDismiss = { basics = false }) { BasicsGame(onClose = { basics = false }) }
     if (puzzle) FullScreenCover(onDismiss = { puzzle = false }) { PuzzleHub(onClose = { puzzle = false }) }
     if (guessing) {
@@ -268,7 +273,13 @@ fun ProfileView() {
     val scope = rememberCoroutineScope()
     val links = LocalUriHandler.current
     val context = LocalContext.current
-    val canPinWidget = remember { LobaWidgets.canPin(context) }
+    var widgetHelp by remember { mutableStateOf(false) }
+    if (widgetHelp) AlertDialog(
+        onDismissRequest = { widgetHelp = false },
+        title = { Text(L("Ajouter le widget Kapi", "Add the Kapi widget")) },
+        text = { Text(L("Maintiens le doigt sur une zone vide de ton écran d’accueil. Ouvre Widgets, cherche CongoLingo, puis maintiens le widget et dépose-le sur ton écran.", "Touch and hold an empty spot on your Home Screen. Open Widgets, find CongoLingo, then touch and hold the widget and drag it onto your screen.")) },
+        confirmButton = { TextButton(onClick = { widgetHelp = false }) { Text(L("Compris", "Got it")) } },
+    )
 
     val s = AppStore.state
     val ui = s.ui
@@ -278,7 +289,7 @@ fun ProfileView() {
             Modifier.fillMaxWidth().tappable { editing = true },
             horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(84.dp).background(SkyTint, CircleShape), contentAlignment = Alignment.Center) { Text(s.avatar, fontSize = 46.sp, color = Ink) }
+            Box(Modifier.size(84.dp).background(SkyTint, CircleShape), contentAlignment = Alignment.Center) { if (s.avatar == "🦜") Art("navProfile", 64.dp) else Text(s.avatar, fontSize = 46.sp, color = Ink) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(s.name.ifEmpty { learner?.name ?: L("Apprenant", "Learner") }, style = displayFont(26), color = Ink)
                 Text(L("Modifier le profil", "Edit profile"), style = textFont(14, W.BOLD), color = Sky)
@@ -303,6 +314,11 @@ fun ProfileView() {
 
         Column {
             SectionTitle(L("Réglages", "Settings"))
+            SettingRow(L("Widget Kapi", "Kapi widget"), sub = L("Ta série sur l’écran d’accueil.", "Your streak on your Home Screen.")) {
+                ChunkyButton(L("Ajouter", "Add widget"), kind = Chunky.OUTLINE, small = true) {
+                    if (!LobaWidgets.canPin(context) || !LobaWidgets.pin(context)) widgetHelp = true
+                }
+            }
             SettingRow(L("J’apprends", "I’m learning")) {
                 PickerMenu(s.lang, AppStore.catalog.languages.map { it.code to capitalized(it.name(ui)) }) { AppStore.setLang(it) }
             }
@@ -318,12 +334,7 @@ fun ProfileView() {
             ToggleRow(L("Ambiance sonore", "Background audio"), Music.enabled) { Music.toggle() }
             ToggleRow(L("Enregistrements audio", "Audio recordings"), s.voice) { AppStore.toggleVoice() }
             ToggleRow(L("Rappel du soir (19 h)", "Evening reminder (7 pm)"), reminder) { scope.launch { reminder = Reminder.set(!reminder) } }
-            // Android only: the home screen places the widget itself, where it allows an app to ask.
-            if (canPinWidget) {
-                SettingRow(L("Ajouter le widget", "Add the widget"), sub = L("Ta série et un mot de Kapi sur ton écran d’accueil.", "Your streak and a word from Kapi on your home screen.")) {
-                    ChunkyButton(L("Ajouter", "Add"), kind = Chunky.OUTLINE, small = true) { LobaWidgets.pin(context) }
-                }
-            }
+
         }
 
         Column {
@@ -510,7 +521,7 @@ private fun EditProfile(scope: CoroutineScope, onClose: () -> Unit) {
                                 .border(2.dp, if (avatar == a) Sky else Line, shape)
                                 .tappable { Sfx.play(Sfx.Cue.TILE, Game.avatars.indexOf(a)); avatar = a },
                             contentAlignment = Alignment.Center,
-                        ) { Text(a, fontSize = 28.sp, color = Ink) }
+                        ) { if (a == "🦜") Art("navProfile", 34.dp) else Text(a, fontSize = 28.sp, color = Ink) }
                     }
                     repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
                 }

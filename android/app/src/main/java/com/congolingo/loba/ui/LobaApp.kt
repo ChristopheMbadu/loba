@@ -356,6 +356,8 @@ enum class AuthMode { SIGNUP, LOGIN }
 /** Shown inside a `Sheet`. */
 @Composable
 fun AuthView(initial: AuthMode, onClose: () -> Unit) {
+    var recovering by remember { mutableStateOf(false) }
+    var resetComplete by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf(initial) }
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
@@ -401,6 +403,13 @@ fun AuthView(initial: AuthMode, onClose: () -> Unit) {
         } else {
             AppStore.signedInWith(Api.login(mail, password))
         }
+    }
+
+    if (recovering) {
+        RecoveryForm(email, { email = it }, onBack = { recovering = false }) {
+            password = ""; error = ""; resetComplete = true; recovering = false
+        }
+        return
     }
 
     Column(
@@ -454,8 +463,9 @@ fun AuthView(initial: AuthMode, onClose: () -> Unit) {
         if (!signup) {
             val resetLabel = L("Mot de passe oublié ?", "Forgot password?")
             Text(resetLabel, style = textFont(15, W.BOLD), color = Sky,
-                modifier = Modifier.tappable { links.openUri(Api.url("/reset-password?lang=" + AppStore.state.ui.raw)) }.padding(vertical = 12.dp))
+                modifier = Modifier.tappable { if (!busy) { resetComplete = false; recovering = true } }.padding(vertical = 12.dp))
         }
+        if (!signup && resetComplete) Text(L("Mot de passe modifié. Connecte-toi.", "Password updated. Sign in with your new password."))
         if (error.isNotEmpty()) {
             Text(error, style = textFont(15, W.BOLD), color = CoralShade, modifier = Modifier.fillMaxWidth().background(CoralTint, RoundedCornerShape(14.dp)).padding(12.dp))
         }
@@ -612,5 +622,67 @@ fun OnboardingView() {
         ChunkyButton(if (step == 0) L("Continuer", "Continue") else L("C’est parti !", "Let’s go!"), Modifier.padding(20.dp), enabled = lang.isNotEmpty()) {
             if (step == 0) step = 1 else { Sfx.play(Sfx.Cue.STREAK); AppStore.finishOnboarding(lang, goal) }
         }
+    }
+}
+
+@Composable
+private fun RecoveryForm(email: String, editEmail: (String) -> Unit, onBack: () -> Unit, completed: () -> Unit) {
+    var sent by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var code by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(L("Réinitialiser le mot de passe", "Reset your password"), style = displayFont(26))
+        if (sent) {
+            Text(L("Si un compte utilise cette adresse, un code a été envoyé à", "If this address has a password account, we sent a code to") + " " + email)
+            Field(L("Code reçu par e-mail", "Code from your email")) {
+                LobaTextField(code, { if (!busy) code = it }, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
+            }
+            Field(L("Nouveau mot de passe (8 caractères minimum)", "New password (at least 8 characters)")) {
+                LobaTextField(password, { if (!busy) password = it }, password = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            }
+            Field(L("Confirmer le mot de passe", "Confirm password")) {
+                LobaTextField(confirmation, { if (!busy) confirmation = it }, password = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            }
+            if (confirmation.isNotEmpty() && confirmation != password) Text(L("Les mots de passe diffèrent.", "Passwords don’t match."))
+        } else {
+            Field("Email") { LobaTextField(email, { if (!busy) editEmail(it) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)) }
+        }
+        if (error.isNotEmpty()) Text(error, color = CoralShade)
+        val valid = if (sent) code.trim().length == 16 && password.length in 8..256 && password == confirmation else email.contains("@")
+        ChunkyButton(if (busy) "…" else if (sent) L("Enregistrer", "Save new password") else L("Envoyer le code", "Send reset code"), enabled = valid && !busy) {
+            if (!busy) {
+                busy = true
+                error = ""
+                scope.launch {
+                    try {
+                        if (sent) {
+                            Api.resetPassword(email, code, password)
+                            completed()
+                        } else {
+                            Api.requestReset(email, AppStore.state.ui.raw)
+                            sent = true
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: ApiError) {
+                        error = when {
+                            e.offline -> L("Vérifie ta connexion et réessaie.", "Check your connection and try again.")
+                            e.status == 429 -> L("Réessaie dans 15 minutes.", "Try again in 15 minutes.")
+                            e.status == 400 && sent -> L("Code invalide ou expiré. Demande un nouveau code.", "Invalid or expired code. Request a new code.")
+                            else -> e.message
+                        }
+                    } catch (_: Exception) {
+                        error = L("Réessaie dans un instant.", "Try again in a moment.")
+                    } finally { busy = false }
+                }
+            }
+        }
+        if (sent) ChunkyButton(L("Demander un nouveau code", "Request another code"), kind = Chunky.OUTLINE, enabled = !busy) { code = ""; error = ""; sent = false }
+        ChunkyButton(L("Retour à la connexion", "Back to sign in"), kind = Chunky.OUTLINE, enabled = !busy, onClick = onBack)
     }
 }

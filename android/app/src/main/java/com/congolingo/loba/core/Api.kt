@@ -124,6 +124,14 @@ object Api {
         return session(call("/api/learn/signup", "POST", input))
     }
 
+    suspend fun requestReset(email: String, language: String) {
+        call("/api/learn/forgot-password", "POST", JSONObject().put("email", email).put("lang", language).put("delivery", "code"))
+    }
+
+    suspend fun resetPassword(email: String, code: String, password: String) {
+        call("/api/learn/reset-password", "POST", JSONObject().put("email", email).put("code", code).put("password", password))
+    }
+
     suspend fun login(email: String, password: String): Session =
         session(call("/api/learn/login", "POST", JSONObject().put("email", email).put("password", password)))
 

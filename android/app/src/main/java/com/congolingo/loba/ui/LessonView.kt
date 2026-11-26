@@ -303,7 +303,18 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
                         )
                     }
                 }
-                Footer(session, exercise, answer, onCheck = { check() }, onContinue = { advance() })
+                Footer(session, exercise, answer, onWritten = {
+                    val listening = session.current?.kind as? ExerciseKind.Listen
+                    if (listening != null && session.status == SessionStatus.ANSWERING) {
+                        Voice.stop()
+                        val queue = session.queue.toMutableList()
+                        queue[session.index] = exercise.copy(kind = ExerciseKind.Term(listening.word, listening.options))
+                        answer = null
+                        draft = LessonDraft()
+                        session = session.copy(queue = queue)
+                        saveDraft()
+                    }
+                }, onCheck = { check() }, onContinue = { advance() })
             }
         }
         Burst(trigger = sparks, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 60.dp).fillMaxWidth().height(420.dp))
@@ -404,7 +415,7 @@ private fun Header(session: LessonSession, hearts: Boolean, close: () -> Unit) {
 }
 
 @Composable
-private fun Footer(session: LessonSession, exercise: Exercise, answer: LessonAnswer?, onCheck: () -> Unit, onContinue: () -> Unit) {
+private fun Footer(session: LessonSession, exercise: Exercise, answer: LessonAnswer?, onWritten: () -> Unit, onCheck: () -> Unit, onContinue: () -> Unit) {
     val status = session.status
     val answering = status == SessionStatus.ANSWERING
     val wrong = status == SessionStatus.WRONG
@@ -442,6 +453,11 @@ private fun Footer(session: LessonSession, exercise: Exercise, answer: LessonAns
             }
         }
         if (answering) {
+            if (exercise.kind is ExerciseKind.Listen) {
+                TextButton(onClick = onWritten, modifier = Modifier.fillMaxWidth()) {
+                    Text(L("Je ne peux pas écouter", "Can’t listen now"))
+                }
+            }
             if (exercise.kind !is ExerciseKind.Match) ChunkyButton(L("Vérifier", "Check"), kind = Chunky.GREEN, enabled = ready, onClick = onCheck)
         } else {
             ChunkyButton(L("Continuer", "Continue"), kind = if (wrong) Chunky.DANGER else Chunky.GREEN, onClick = onContinue)
