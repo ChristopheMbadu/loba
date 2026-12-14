@@ -6,14 +6,20 @@ import UserNotifications
 @Observable
 final class AppStore {
     static let shared = AppStore()
+    let league = League()
+    func leagueEvent(_ kind:String, term:String?=nil) {
+        league.select(learner?.email,state.lang)
+        league.record(kind,term:term)
+    }
 
-    private(set) var state: GameState { didSet { publishWidget() } }
+    private(set) var state: GameState { didSet { if state.lang != oldValue.lang { league.select(learner?.email,state.lang) }; publishWidget() } }
     private(set) var catalog: Catalog
     /// Who is signed in. Remembered on the phone, so the app opens straight onto their lessons
     /// instead of showing the welcome screen while it asks the server.
     private(set) var learner: Learner? {
         didSet {
             guard learner != oldValue else { return }
+            league.select(learner?.email,state.lang)
             if let learner { defaults.set(learner.json, forKey: "loba-learner") } else { defaults.removeObject(forKey: "loba-learner") }
             publishWidget()
         }
@@ -23,6 +29,7 @@ final class AppStore {
     /// Learning on this phone only, without an account.
     private(set) var guest: Bool { didSet { publishWidget() } }
     var googleAvailable = false
+    var showDeletionReceipt = false
 
     private let defaults = UserDefaults.standard
     private var unsynced: Bool {
@@ -102,7 +109,7 @@ final class AppStore {
     private func replace(_ make: (GameState) -> GameState) { update { $0 = make($0) } }
 
     /// Daily rollover and heart regeneration, whenever the learner comes back.
-    func tick() { replace { Rules.rollDaily(Rules.syncHearts($0, Game.now()), Game.dayKey()) } }
+    func tick() { league.select(learner?.email,state.lang); replace { Rules.rollDaily(Rules.syncHearts($0, Game.now()), Game.dayKey()) } }
 
     func finishOnboarding(lang: String, goal: Int) { update { $0.lang = lang; $0.goal = goal; $0.onboarded = true } }
     func setUi(_ ui: UiLang) { update { $0.ui = ui } }
@@ -112,15 +119,38 @@ final class AppStore {
     func toggleSound() { update { $0.sound.toggle() } }
     func toggleVoice() { update { $0.voice.toggle() } }
     func loseHeart() { replace { Rules.loseHeart($0, Game.now()) } }
-    func recordWord(_ term: String, correct: Bool) { replace { Rules.recordWord($0, $0.lang, term, correct, Game.now()) } }
+    func recordWord(_ term: String, correct: Bool) {
+        if correct { leagueEvent("word",term:term) }
+        replace { Rules.recordWord($0, $0.lang, term, correct, Game.now()) } }
     func claim(_ quest: Rules.QuestId) { replace { Rules.claimQuest($0, quest, Game.dayKey()) } }
     func buy(_ item: Rules.ShopItem) { replace { Rules.buy($0, item, Game.now()) } }
     func openChest(_ unit: Unit) { replace { Rules.openChest($0, unit) } }
 
-    func complete(_ result: Rules.SessionResult) -> Rules.Reward {
+    func complete(_ result: Rules.SessionResult, activity:String?=nil) -> Rules.Reward {
+        leagueEvent(activity ?? (result.kind == .lesson ? "lesson" : "review"))
         let (next, reward) = Rules.completeSession(state, result, Game.now(), Game.dayKey())
         update { $0 = next }
         return reward
+    }
+
+    var radioKey: String { PlayCheckpoint.key(owner: learner?.email, language: state.lang, activity: "radio-v1") }
+    func todaysMix() -> RadioMix? {
+        let draft = PlayCheckpoint.load(RadioMix.Draft.self, key: radioKey)
+        return RadioMix.make(state, pool: Rules.unlockedWords(state, units), day: today, now: Game.now(), saved: draft)
+    }
+    func keepRadio(_ mix: inout RadioMix, key: String) {
+        guard admitted, key == radioKey, mix.draft.day == today else { return }
+        if mix.finished {
+            if let saved = PlayCheckpoint.load(RadioMix.Draft.self, key: key),
+               saved.day == today, saved.earned != nil { return }
+            leagueEvent("radio")
+            for i in mix.draft.answers.indices where mix.draft.answers[i]==mix.targets[i] {
+                leagueEvent("word",term:mix.words[mix.targets[i]].term)
+            }
+            let result = mix.settle(state, now: Game.now(), today: today)
+            update { $0 = result }
+        }
+        PlayCheckpoint.save(mix.draft, key: key)
     }
 
     func eraseProgress() {
@@ -128,7 +158,9 @@ final class AppStore {
         update { $0 = GameState(); $0.ui = ui }
         PuzzleScores.clear()
         PlayCheckpoint.clear()
+        league.reset()
         MapProgress.clear()
+        GemQuestSession.clear(defaults: defaults)
     }
 
     // MARK: account
@@ -155,6 +187,7 @@ final class AppStore {
 
     /// Called when the app goes to the background: save now, don't wait for the timer.
     func flush() {
+        Task { await league.sync() }
         pushTask?.cancel()
         Task { await push() }
     }
@@ -177,6 +210,7 @@ final class AppStore {
     }
 
     func signOut() async {
+        await league.sync()
         await push()
         try? await API.logout()
         forget()
@@ -185,6 +219,7 @@ final class AppStore {
     func deleteAccount(password: String) async throws {
         try await API.deleteAccount(password: password)
         forget()
+        showDeletionReceipt = true
     }
 
     func rename(_ name: String) async throws {

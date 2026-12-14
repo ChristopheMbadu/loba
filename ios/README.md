@@ -72,10 +72,12 @@ Debug builds accept launch arguments for screenshots:
 ## App branding
 
 The app icon uses the supplied Loba mascot, adapted to a 1024×1024 opaque square.
-The splash uses the user's `Owl Laughing.lottie`, extracted without visual changes
-into `owl-laughing.json`, over a Kuba raffia-inspired background with the Loba name.
-Playback uses the native Lottie Swift package (pinned to 4.6.1); no web view
-or runtime network request is used. Reduce Motion stops playback. The 3.6-second minimum allows one full laugh.
+The skippable Kinshasa river greeting uses the bundled Kapi artwork and a local SpriteKit wave.
+Reduce Motion keeps Kapi still. Returning learners with three distinct unlocked words can open
+Kapi Radio directly from the greeting or find it in Practice. The daily round prioritizes words
+due for review. Each missed term returns once as a reverse prompt. Progress is stored per
+learner, course and day on this device. Lingala starter clips are bundled and other terms
+use course audio when available. The text remains playable without audio.
 
 This branch preserves Claude's local launch/session changes captured before the
 branding work. Preserve any newer local edits when integrating it.

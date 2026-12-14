@@ -35,28 +35,19 @@ struct PhrasebookView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Text("🇨🇩  CongoLingo").font(.text(16, .heavy))
+                    Text("CongoLingo").font(.display(20)).foregroundStyle(Color.grape)
                     Spacer()
-                    Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title) }
+                    Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title).frame(width:44,height:44) }
                         .accessibilityLabel(L("Fermer", "Close"))
                 }
-                HStack {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(L("Mon carnet", "My phrasebook")).font(.display(32))
-                        Text(L("Prépare tes cartes pour Devine le mot.", "Build your deck for Guess the Word.")).font(.text(16))
-                    }
-                    Spacer()
-                    KapiView(height: 84)
-                }
-                KubaBand(height: 9).clipShape(Capsule())
+                GameIntro(art:"phrase",title:L("Mon carnet","My phrasebook"),
+                    detail:L("Prépare tes cartes pour Devine le mot.","Build your deck for Guess the Word."),tone:.blue)
                 HStack {
                     modeButton(L("Cartes CongoLingo", "CongoLingo cards"), art: "cards", active: !writing) { writing = false }
                     modeButton(L("Écrire", "Write my own"), art: "book", active: writing) { writing = true }
                 }
-                HStack {
-                    kindButton(L("Mots", "Words"), false)
-                    kindButton(L("Phrases", "Phrases"), true)
-                }
+                GameSwitch(names:[L("Mots","Words"),L("Phrases","Phrases")],index:Binding(
+                    get:{ phrases ? 1 : 0 },set:{ phrases = $0 == 1; Sfx.play(.tap) }))
                 if writing {
                     VStack(spacing: 12) {
                         field(phrases ? L("Ta phrase", "Your phrase") : L("Ton mot", "Your word"), $term)
@@ -131,15 +122,8 @@ struct PhrasebookView: View {
                 Art(name: art, size: 40)
                 Text(title).font(.text(16, .heavy))
             }.frame(maxWidth: .infinity).padding(12)
-            .background(active ? Color.sunTint : .white, in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(active ? Color.sun : Color.line, lineWidth: 2))
+            .gameTile(active ? .lilac : .ivory)
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
-    }
-
-    private func kindButton(_ title: String, _ value: Bool) -> some View {
-        Button(title) { phrases = value; Sfx.play(.tap) }
-            .buttonStyle(.chunky(phrases == value ? .sky : .outline, small: true))
-            .accessibilityAddTraits(phrases == value ? .isSelected : [])
     }
 
     private func field(_ label: String, _ value: Binding<String>) -> some View {
@@ -162,6 +146,7 @@ struct PhrasebookView: View {
 
     private func add(_ term: String, _ translation: String) {
         guard !contains(term, translation) else { return }
+        AppStore.shared.leagueEvent("phrase")
         entries.insert(.init(term: term, translation: translation, sentence: phrases), at: 0)
         save()
         Sfx.play(.coin)

@@ -87,11 +87,14 @@ enum Rules {
         var bestCombo: Int
     }
 
+    enum Celebration { case perfect, unit, week }
+
     struct Reward {
         var xp: Int
         var gems: Int
         var perfect: Bool
         var streakExtended: Bool
+        var celebration: Celebration? = nil
     }
 
     static func lessonXp(_ r: SessionResult) -> Int { (r.kind == .lesson ? 10 : 8) + (r.mistakes == 0 ? 5 : 0) }
@@ -103,7 +106,9 @@ enum Rules {
         let gems = perfect && r.kind == .lesson ? Game.perfectReward : 0
         let before = n.lastActiveDay
         n = recordActivity(n, today)
+        var completedUnit = false
         if r.kind == .lesson, let id = r.unitId, let index = r.lessonIndex {
+            completedUnit = index + 1 >= lessonsPerUnit && (n.progress[id] ?? 0) < lessonsPerUnit
             // Replaying an earlier lesson never moves progress backwards.
             n.progress[id] = min(lessonsPerUnit, max(n.progress[id] ?? 0, index + 1))
         }
@@ -114,7 +119,13 @@ enum Rules {
         n.daily.lessons += 1
         n.daily.bestCombo = max(n.daily.bestCombo, r.bestCombo)
         n.daily.perfect += perfect ? 1 : 0
-        return (n, Reward(xp: xp, gems: gems, perfect: perfect, streakExtended: before != today))
+        var reward = Reward(xp: xp, gems: gems, perfect: perfect, streakExtended: before != today)
+        if r.kind == .lesson {
+            if completedUnit { reward.celebration = .unit }
+            else if reward.streakExtended && n.streak > 0 && n.streak % 7 == 0 { reward.celebration = .week }
+            else if perfect { reward.celebration = .perfect }
+        }
+        return (n, reward)
     }
 
     // MARK: spaced repetition

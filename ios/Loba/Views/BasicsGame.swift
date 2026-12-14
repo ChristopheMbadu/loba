@@ -9,6 +9,8 @@ struct BasicsGame: View {
     private enum Phase { case hub, learn, play, done }
     private enum Status { case answering, right, wrong }
 
+    @State private var market = false
+    @State private var groupStart = 21
     @State private var data: BasicsData?
     @State private var stars: [String: Int] = [:]
     @State private var phase = Phase.hub
@@ -45,6 +47,9 @@ struct BasicsGame: View {
                 .padding(30)
             }
         }
+        .fullScreenCover(isPresented: $market) {
+            if let data { WordWires(market: data) }
+        }
         .onAppear {
             data = Basics.bundled(store.state.lang)
             data?.applyStudio(store.units.flatMap(\.words))
@@ -78,20 +83,12 @@ struct BasicsGame: View {
             HStack { close { dismiss() }; Spacer() }.padding(.horizontal, 10)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .bottom, spacing: 6) {
-                        KapiView(height: 120)
-                        Bubble {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Mituya na langi").font(.display(22)).foregroundStyle(Color.ink)
-                                Text(L("Compte et colore en lingala.", "Count and colour in Lingala.")).font(.text(15)).foregroundStyle(Color.ink2)
-                            }
-                        }
-                        .padding(.bottom, 26)
-                    }
-                    KubaBand(height: 9).clipShape(Capsule())
-                    ClothTitle(text: L("Mituya · Les nombres", "Mituya · Numbers"), size: 22)
+                    GameIntro(art:"numbers",title:L("Le marché de Kapi","Kapi’s Market"),detail:L("Compte les fruits, trouve ton bus et paie en jetons. En lingala, à ton rythme.","Count fruit, catch a bus and pay in tokens. Try it in Lingala at your own pace."),tone:.gold)
+                    Button(L("Explorer le marché","Explore the market")) { market = true }.buttonStyle(.chunky(.green))
+                    Text(L("Leçons · Mituya na langi","Lessons · Mituya na langi")).font(.text(15,.bold)).foregroundStyle(Color.ink2)
+                    Text(L("Mituya · Les nombres", "Mituya · Numbers")).font(.display(22)).foregroundStyle(Color.ink)
                     ForEach(Basics.levels.filter { !$0.colours }) { card($0, data) }
-                    ClothTitle(text: L("Langi · Les couleurs", "Langi · Colours"), size: 22).padding(.top, 6)
+                    Text(L("Langi · Les couleurs", "Langi · Colours")).font(.display(22)).foregroundStyle(Color.ink).padding(.top, 6)
                     ForEach(Basics.levels.filter(\.colours)) { card($0, data) }
                 }
                 .padding(.horizontal, 18).padding(.bottom, 30).readable(560)
@@ -112,7 +109,7 @@ struct BasicsGame: View {
                     DiamondBadge(text: "\(level.numbers.first ?? 0)", color: open ? .sky : .muted, filled: won > 0).frame(width: 62)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(level.colours ? L("Les six couleurs", "The six colours") : title(level)).font(.text(19, .heavy)).foregroundStyle(Color.ink)
+                    Text(level.colours ? L("Les six couleurs", "The six colours") : title(level)).font(.display(19)).foregroundStyle(Color.ink)
                     Text(open ? taste + "…" : L("Gagne une étoile au niveau précédent.", "Earn a star on the level before.")).font(.text(14)).foregroundStyle(Color.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -122,7 +119,7 @@ struct BasicsGame: View {
                     Art(name: "chestLocked", size: 30)
                 }
             }
-            .padding(14).card()
+            .padding(14).gameTile(won > 0 ? .mint : .ivory)
         }
         .buttonStyle(.plain).disabled(!open).opacity(open ? 1 : 0.6)
         .accessibilityLabel("\(title(level)), \(won)/3")
@@ -151,7 +148,22 @@ struct BasicsGame: View {
                             // Explain the pattern before the longer list.
                             Text(L("Dizaine, puis « \(data.numbers.and) », puis unité.", "Tens, then “\(data.numbers.and)”, then the unit.")).font(.text(16, .bold)).foregroundStyle(Color.ink2)
                         }
-                        ForEach(level.numbers, id: \.self) { n in
+                        if level.numbers.count > 10 {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3)) {
+                                ForEach(Array(stride(from: 21, through: 91, by: 10)), id: \.self) { start in
+                                    Button {
+                                        groupStart = start
+                                    } label: {
+                                        Text("\(start)–\(start == 91 ? 100 : start + 8)").font(.text(15,.bold))
+                                            .frame(maxWidth:.infinity,minHeight:44)
+                                            .foregroundStyle(groupStart == start ? Color.white : Color.ink)
+                                            .background(groupStart == start ? Color.skyShade : Color.white, in: RoundedRectangle(cornerRadius:14))
+                                    }.accessibilityAddTraits(groupStart == start ? [.isSelected] : [])
+                                }
+                            }
+                            Text(L("Le quiz mélange tous les groupes.","The quiz mixes all groups.")).font(.text(14)).foregroundStyle(Color.ink2)
+                        }
+                        ForEach(level.numbers.filter { level.numbers.count <= 10 || (groupStart...(groupStart + 9)).contains($0) }, id: \.self) { n in
                             HStack(spacing: 14) {
                                 Text("\(n)").font(.display(26)).foregroundStyle(Color.skyShade).frame(width: 52, alignment: .leading)
                                 Text(Basics.word(n, data.numbers)).font(.display(21)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7)
@@ -321,6 +333,14 @@ struct BasicsGame: View {
         guard status == .answering, let data else { return }
         self.picked = picked
         status = right ? .right : .wrong
+        if right {
+            let term:String
+            switch asks[index] {
+            case .count(let n,_), .read(let n,_), .build(let n,_): term=Basics.word(n,data.numbers)
+            case .paint(let c,_), .name(let c,_): term=data.colors[c].term
+            }
+            AppStore.shared.leagueEvent("word",term:term)
+        }
         if right { combo += 1; Sfx.play(.correct, combo); Haptic.success() } else { combo = 0; mistakes += 1; Sfx.play(.wrong); Haptic.error() }
         if level.colours, case .paint(let c, _) = asks[index] { cloth.append(right ? Color(hex: data.colors[c].hex) : nil) }
         else if level.colours, case .name(let c, _) = asks[index] { cloth.append(right ? Color(hex: data.colors[c].hex) : nil) }
@@ -368,6 +388,7 @@ struct BasicsGame: View {
             let won = Basics.stars(mistakes: mistakes, of: asks.count)
             Basics.keep(won, for: level, key)
             stars = Basics.readStars(key)
+            if won>0 { AppStore.shared.leagueEvent("numbers") }
             Sfx.play(won > 0 ? .complete : .whoosh)
             phase = .done
         }

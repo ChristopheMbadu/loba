@@ -1,0 +1,128 @@
+<!doctype html><html><body style="margin:0;background:#000">
+<canvas id="c"></canvas>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const W=+(new URLSearchParams(location.search).get('w')||500), H=+(new URLSearchParams(location.search).get('h')||960);
+const canvas=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true});
+renderer.setSize(W,H,false);renderer.setPixelRatio(1);
+renderer.outputColorSpace=THREE.LinearSRGBColorSpace;
+renderer.autoClear=false;
+const shaders=await (await fetch('/shaders.json')).json();
+function tex(name,wrap){
+  return fetch('/res/'+name+'.bytes').then(r=>r.arrayBuffer()).then(b=>{
+    const t=new THREE.DataTexture(new Uint8Array(b),512,512,THREE.RGBAFormat,THREE.UnsignedByteType);
+    t.wrapS=t.wrapT=wrap;t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;
+    t.anisotropy=2;t.flipY=false;t.colorSpace=THREE.NoColorSpace;t.needsUpdate=true;return t;});
+}
+const textures={_Weave:await tex('Grain',THREE.RepeatWrapping),_Bough:await tex('Bough',THREE.ClampToEdgeWrapping)};
+for(const extra of (shaders._textures||[])) textures[extra.uniform]=await tex(extra.file,extra.clamp?THREE.ClampToEdgeWrapping:THREE.RepeatWrapping);
+const SHADOW=2048;
+const shadowTarget=new THREE.WebGLRenderTarget(SHADOW,SHADOW);
+shadowTarget.depthTexture=new THREE.DepthTexture(SHADOW,SHADOW);shadowTarget.depthTexture.type=THREE.UnsignedIntType;
+const depthMat=new THREE.ShaderMaterial({vertexShader:'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'void main(){gl_FragColor=vec4(1.);}',side:THREE.DoubleSide});
+// alpha-tested casters reuse the real shader in a depth-only render
+const FIELDS={world:'v_world',n:'v_n',normal:'v_n',uv:'v_uv',rest:'v_uv',local:'v_local',tint:'v_tint',color:'v_tint',screen:'v_screen',uv2:'v_uv2',fade:'v_uv2',tan:'v_tan'};
+const vert=`
+in vec4 color; in vec3 uv3; in vec4 uv2v; in vec4 tang;
+out vec4 v_tan; out vec3 v_world; out vec3 v_n; out vec3 v_uv; out vec3 v_local; out vec4 v_tint; out vec4 v_screen; out vec4 v_uv2;
+void main(){
+  vec4 w=modelMatrix*vec4(position,1.);
+  v_world=w.xyz; v_local=position; v_uv=uv3; v_tint=color; v_uv2=uv2v;
+  v_n=normalize(mat3(modelMatrix)*normal); v_tan=vec4(normalize(mat3(modelMatrix)*tang.xyz+1e-6),1.);
+  gl_Position=projectionMatrix*viewMatrix*w;
+  v_screen=vec4((gl_Position.xy+gl_Position.w)*.5,gl_Position.z,gl_Position.w);
+}`;
+function makeFrag(sh){
+  const struct=sh.glsl.match(/struct\s+v2f\s*\{([^}]*)\}/);
+  const fields=struct?[...struct[1].matchAll(/(\w+)\s+(\w+)\s*;/g)].map(m=>m[2]):[];
+  const types=Object.fromEntries([...(struct?struct[1].matchAll(/(\w+)\s+(\w+)\s*;/g):[])].map(m=>[m[2],m[1]]));
+  const assign=fields.filter(f=>f!=='pos').map(f=>{
+    if(!(f in FIELDS)) throw new Error('unknown v2f field '+f);
+    const ty=types[f]; const src=FIELDS[f]; const sw=/3/.test(ty)&&f==='tint'?'.rgb':''; return `i.${f}=${src}${sw};`;}).join('\n');
+  return `
+in vec4 v_tan; in vec3 v_world; in vec3 v_n; in vec3 v_uv; in vec3 v_local; in vec4 v_tint; in vec4 v_screen; in vec4 v_uv2;
+uniform vec3 _WorldSpaceCameraPos; uniform vec4 _WorldSpaceLightPos0; uniform vec4 _LightColor0; uniform vec4 _Time; uniform vec4 _ScreenParams;
+uniform sampler2D _ShadowTex; uniform mat4 _ShadowMatrix; uniform float _ShadowOn; uniform float _ShadowStrength;
+float shadowAtten(vec3 w){
+  if(_ShadowOn<.5) return 1.;
+  vec4 s=_ShadowMatrix*vec4(w,1.); s.xyz/=s.w; s.xyz=s.xyz*.5+.5;
+  if(any(lessThan(s.xy,vec2(0.)))||any(greaterThan(s.xy,vec2(1.)))) return 1.;
+  float lit=0.; float texel=1./${SHADOW}.;
+  for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++) lit+=step(s.z-.0015,texture(_ShadowTex,s.xy+vec2(x,y)*texel).r);
+  return mix(1.-_ShadowStrength,1.,lit/9.);
+}
+#define SHADOW_ATTENUATION(i) shadowAtten(i.world)
+${sh.glsl}
+void main(){ v2f i; ${assign}
+  vec4 c=${sh.frag}(i);
+  gl_FragColor=c;
+}`;
+}
+const materials={};
+function material(name,uniforms){
+  if(materials[name]) return materials[name];
+  const sh=shaders[name]; if(!sh) throw new Error('no shader '+name);
+  const m=new THREE.ShaderMaterial({vertexShader:vert,fragmentShader:makeFrag(sh),uniforms,side:sh.cull==='Off'?THREE.DoubleSide:THREE.FrontSide,glslVersion:null});
+  m.extensions={derivatives:true};
+  if(sh.transparent){m.transparent=true;m.depthWrite=false;m.blending=sh.additive?THREE.AdditiveBlending:THREE.NormalBlending;}
+  return materials[name]=m;
+}
+async function show(base){
+  const meta=await (await fetch(base+'.json')).json();
+  const buf=await (await fetch(base+'.bin')).arrayBuffer();
+  const scene=new THREE.Scene(), casters=new THREE.Scene();
+  const uniforms={_WorldSpaceCameraPos:{value:new THREE.Vector3(...meta.camera.pos)},_WorldSpaceLightPos0:{value:new THREE.Vector4(-.61,.79,.28,0)},
+    _LightColor0:{value:new THREE.Vector4(0,0,0,0)},_Time:{value:new THREE.Vector4(.1,2,4,6)},_ScreenParams:{value:new THREE.Vector4(W,H,1+1/W,1+1/H)},
+    _ShadowTex:{value:shadowTarget.depthTexture},_ShadowMatrix:{value:new THREE.Matrix4()},_ShadowOn:{value:0},_ShadowStrength:{value:0}};
+  for(const k in textures) uniforms[k]={value:textures[k]};
+  for(const [k,v] of Object.entries(meta.globals)) uniforms[k]={value:Array.isArray(v)?new THREE.Vector4(...v):v};
+  for(const sh of Object.values(shaders)) for(const u of (sh.uniforms||[])) if(!(u in uniforms)) uniforms[u]={value:u.match(/^_?[A-Z].*/)?new THREE.Vector4(0,0,0,0):0};
+  const light=meta.lights[0];
+  if(light){const d=new THREE.Vector3(...light.dir).negate();uniforms._WorldSpaceLightPos0.value.set(d.x,d.y,d.z,0);
+    uniforms._LightColor0.value.set(light.color[0]*light.intensity,light.color[1]*light.intensity,light.color[2]*light.intensity,1);}
+  for(const k in materials) delete materials[k];
+  const geos=meta.meshes.map(m=>{
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(buf,m.v,m.count*3),3));
+    g.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(buf,m.n,m.count*3),3));
+    g.setAttribute('color',new THREE.BufferAttribute(new Uint8Array(buf,m.c,m.count*4),4,true));
+    g.setAttribute('uv3',new THREE.BufferAttribute(new Float32Array(buf,m.uv,m.count*3),3));
+    g.setAttribute('uv2v',m.uv2>=0?new THREE.BufferAttribute(new Float32Array(buf,m.uv2,m.count*4),4):new THREE.BufferAttribute(new Float32Array(m.count*4),4));
+    g.setAttribute('tang',m.t>=0?new THREE.BufferAttribute(new Float32Array(buf,m.t,m.count*4),4):new THREE.BufferAttribute(new Float32Array(m.count*4).fill(1),4));
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(buf.slice(m.i,m.i+m.tris*4)),1));
+    return g;});
+  for(const o of meta.objects){
+    const mat=material(o.shader,uniforms);
+    const mesh=new THREE.Mesh(geos[o.mesh],mat);
+    mesh.matrixAutoUpdate=false;mesh.matrix.fromArray(o.m);mesh.frustumCulled=false;
+    if(mat.transparent) mesh.renderOrder=1;
+    scene.add(mesh);
+    if(light && light.shadows>0 && o.cast){const c=new THREE.Mesh(geos[o.mesh],depthMat);c.matrixAutoUpdate=false;c.matrix.fromArray(o.m);c.frustumCulled=false;casters.add(c);}
+  }
+  const cam=new THREE.PerspectiveCamera(meta.camera.fov,W/H,meta.camera.near,meta.camera.far);
+  cam.position.set(...meta.camera.pos);cam.up.set(...meta.camera.up);
+  const f=meta.camera.fwd;cam.lookAt(cam.position.x+f[0],cam.position.y+f[1],cam.position.z+f[2]);
+  cam.updateMatrixWorld();
+  renderer.setRenderTarget(null);
+  renderer.setClearColor(new THREE.Color(...meta.camera.bg),1);renderer.clear();
+  if(light && light.shadows>0){
+    // A single cascade covering the shadow distance in front of the camera, like the built-in renderer.
+    const dist=meta.render.shadowDistance||20;
+    const centre=cam.position.clone().add(new THREE.Vector3(...f).multiplyScalar(dist*.45));
+    const r=dist*.62;
+    const lc=new THREE.OrthographicCamera(-r,r,r,-r,.1,r*4);
+    const d=new THREE.Vector3(...light.dir);
+    lc.position.copy(centre).addScaledVector(d,-r*2);lc.lookAt(centre);lc.updateMatrixWorld();
+    renderer.setRenderTarget(shadowTarget);renderer.setClearColor(0xffffff,1);renderer.clear();renderer.render(casters,lc);
+    renderer.setRenderTarget(null);renderer.setClearColor(new THREE.Color(...meta.camera.bg),1);renderer.clear();
+    uniforms._ShadowMatrix.value.multiplyMatrices(lc.projectionMatrix,lc.matrixWorldInverse);
+    uniforms._ShadowOn.value=1;uniforms._ShadowStrength.value=light.strength;
+  }
+  renderer.render(scene,cam);
+  const gl=renderer.getContext();const err=gl.getError();
+  return {objects:meta.objects.length,err};
+}
+window.show=show;window.ready=true;
+</script></body></html>

@@ -7,7 +7,11 @@ enum Sfx {
     enum Cue: String {
         case tap, pop, whoosh, wrong, heart, coin, chest, tick, complete, streak, splash, call, drum, shaker
         /// These change with `n`: the note in a tune, the length of a combo, the page of a story.
-        case tile, correct, page
+        case tile, correct, page, wire
+        case mboka, mbokaStamp = "mboka_stamp"
+        case riverPaddle = "river_paddle"
+        case wireWin = "wire_win", wireMiss = "wire_miss", wireUndo = "wire_undo"
+        case wireHint = "wire_hint", wireEnd = "wire_end"
     }
 
     private static var players: [String: AVAudioPlayer] = [:]
@@ -39,12 +43,33 @@ enum Sfx {
         }
     }
 
+    // Keep these off the launch path and prepare them as the board opens.
+    static func prepareMap() {
+        guard AppStore.shared.state.sound, !UserDefaults.standard.bool(forKey:"loba-mute-all") else { return }
+        queue.async {
+            configure()
+            for i in 0...5 { _ = player("mboka" + String(i)) }
+            _ = player(Cue.mbokaStamp.rawValue)
+        }
+    }
+
+    static func prepareWires() {
+        guard AppStore.shared.state.sound, !UserDefaults.standard.bool(forKey:"loba-mute-all") else { return }
+        queue.async {
+            configure()
+            for i in 0...8 { _ = player("wire" + String(i)) }
+            for cue in [Cue.wireWin, .wireMiss, .wireUndo, .wireHint, .wireEnd] { _ = player(cue.rawValue) }
+        }
+    }
+
     static func stopAll() { queue.async { players.values.forEach { $0.stop() } } }
 
     static func play(_ cue: Cue, _ n: Int = 1) {
         guard AppStore.shared.state.sound, !UserDefaults.standard.bool(forKey:"loba-mute-all") else { return }
         let name: String
         switch cue {
+        case .mboka: name = "mboka" + String(max(0, min(n, 5)))
+        case .wire: name = "wire" + String(max(0, min(n, 8)))
         case .tile: name = "tile\(((n % 6) + 6) % 6)"
         case .correct: name = "correct\(max(1, min(5, n)))"
         case .page: name = "page\(((n % 8) + 8) % 8)"
@@ -70,12 +95,14 @@ enum Voice {
     private static var didFinish: ((Bool) -> Void)?
     private static var failed: NSObjectProtocol?
 
-    static func say(_ word: Word, automatic: Bool = false, finished: ((Bool) -> Void)? = nil) {
-        guard !BackgroundMusic.shared.mutedAll, (!automatic || AppStore.shared.state.voice), let id = word.audio else { finished?(false); return }
+    static func say(_ word: Word, automatic: Bool = false, localClip: String? = nil, finished: ((Bool) -> Void)? = nil) {
+        let local = localClip.flatMap { Bundle.main.url(forResource: $0, withExtension: "wav") }
+        guard !BackgroundMusic.shared.mutedAll, (!automatic || AppStore.shared.state.voice),
+              let source = local ?? word.audio.map({ API.audioURL($0) }) else { finished?(false); return }
         stop()
         didFinish = finished
         BackgroundMusic.shared.voice(true)
-        let item = AVPlayerItem(url: API.audioURL(id))
+        let item = AVPlayerItem(url: source)
         player = AVPlayer(playerItem: item)
         statusObservation = item.observe(\.status, options: [.initial, .new]) { item, _ in
             if item.status == .failed { Task { @MainActor in if player?.currentItem === item { stop() } } }
@@ -169,7 +196,11 @@ final class BackgroundMusic {
         sync()
     }
     func voice(_ value: Bool) { speaking = value; sync() }
-    private var wanted: Bool { enabled && !mutedAll && front && !speaking && !interrupted && !AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint }
+    private var speakingRound = false
+    func practiceSpeech(_ value: Bool) { speakingRound = value; sync() }
+    private var playingReward = false
+    func celebrating(_ playing: Bool) { playingReward = playing; sync() }
+    private var wanted: Bool { !playingReward && !speakingRound && enabled && !mutedAll && front && !speaking && !interrupted && !AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint }
     private func sync() {
         guard wanted else { player?.pause(); return }
         if player == nil { next() } else { player?.play() }

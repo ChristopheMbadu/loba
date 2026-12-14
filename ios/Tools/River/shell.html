@@ -1,0 +1,110 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';font-src data:;img-src data:;media-src data:">
+<title>Congo River Adventure</title>
+<style>
+@font-face{font-family:Fredoka;src:url(data:font/ttf;base64,__FONT__);font-weight:300 700}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+:root{--ink:#261640;--cream:#fff5dd;--sun:#ffce48}
+body{margin:0;background:#145e79;color:var(--ink);overflow:hidden;font:560 16px Fredoka,system-ui;text-align:center;touch-action:pan-y}
+button{appearance:none;cursor:pointer;border:none;display:flex;align-items:center;justify-content:center;font:640 inherit;font-family:inherit;font-weight:640;font-size:inherit;color:inherit;min-height:46px;padding:8px 15px;background:var(--cream);box-shadow:0 4px 0 #a87148,0 6px 0 #25173e46;border-radius:18px;gap:8px}
+button:active{transform:translateY(3px);box-shadow:0 2px #271736}
+button:focus-visible{outline:4px solid #f96f20}
+[hidden]{display:none!important}
+canvas,main{position:absolute;inset:0;width:100%;height:100%}canvas{touch-action:none}
+main{pointer-events:none;max-width:640px;margin:auto}button,.panel{pointer-events:auto}
+#close,#pause{position:absolute;z-index:3;top:12px;width:46px;padding:0;border-radius:50%}
+#close{left:12px}#pause{right:12px}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#title{position:absolute;top:8.5%;width:100%;font-weight:700;letter-spacing:-.045em;font-size:min(14vw,7.7vh,80px);line-height:.91;transform:rotate(-3deg);color:#fff6d8;-webkit-text-stroke:.115em #28133d;paint-order:stroke fill;text-shadow:0 .1em #28133d,0 .14em #773b38}
+#title div{font-size:.73em;color:#ffdc50;margin-top:5px}
+footer{position:absolute;bottom:5%;width:100%;display:grid;justify-items:center;gap:14px}
+.gold{background:var(--sun);box-shadow:0 5px 0 #ca5d24,0 8px 0 #3820349c;border:2px solid #341936;min-width:192px;padding:12px 28px;font-size:22px;border-radius:24px}
+footer span,#hint{color:white;font-size:clamp(15px,4vw,18px);text-shadow:0 2px 3px #023844,0 0 6px #003240;letter-spacing:.01em}
+#progress{position:absolute;top:13px;left:62px;right:62px;display:grid;gap:6px;justify-items:center}
+#name{font-size:clamp(15px,4.3vw,22px);line-height:1.1;color:#fff;letter-spacing:.01em;text-shadow:0 2px 0 #203149,0 0 5px #1a2644}
+#dots{display:flex;gap:5px}
+#dots i{width:12px;height:12px;border-radius:50%;background:#204354aa;border:2px solid #fff6db}
+#dots i:nth-child(3n+1):not(:first-child){margin-left:6px}
+#dots .won{background:#ffcb35}#dots .retry{background:coral}#dots .now{background:#fff7db;transform:scale(1.23)}
+#word{position:absolute;display:flex;top:max(10%,68px);left:50%;transform:translateX(-50%);max-width:93%;width:max-content;border-radius:22px;padding:10px 20px;min-height:55px;line-height:1.12;word-break:normal;overflow-wrap:anywhere;font-size:clamp(20px,6.9vw,32px);color:#fff8e9;background:#352058;box-shadow:0 5px #201034}
+#word svg{color:#ffda5a}
+#steer{position:absolute;bottom:4.2%;width:100%;padding:0 12px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#hint{grid-column:1/-1;align-self:center;padding:1px 4px}
+#steer button{min-height:62px;border-radius:19px;font-size:clamp(17px,5.2vw,23px);line-height:1.07;min-width:0;padding:9px;gap:3px}
+#steer button span{overflow-wrap:anywhere;min-width:0}
+#steer .right{background:#ffe191}
+#steer .wrong{background:#ffb2a2}
+#notice{position:absolute;bottom:6%;width:max-content;max-width:90%;left:50%;transform:translateX(-50%);background:#19583f;color:white;padding:11px 20px;border-radius:18px;font-size:20px}
+#cover{position:absolute;z-index:4;inset:0;background:#1009325c;display:grid;place-items:center;pointer-events:auto}
+.panel{border-radius:30px;background:#fff4da;max-height:94%;overflow:auto;width:min(88%,370px);padding:24px 22px;box-shadow:0 7px #c78e57,0 10px #281738;display:grid;justify-items:center;gap:14px;touch-action:pan-y}
+.panel h2,.panel p{margin:0}.panel h2{font-size:31px;line-height:1}.panel p{font-size:18px}.panel .gold{margin-bottom:6px}
+#review{display:grid;width:100%;gap:6px;font-size:16px}
+#review div{display:flex;text-align:left;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
+#review span{text-align:right;color:#4f3275}
+#exit{box-shadow:none;background:none;color:#563495}
+@media(max-height:520px){#title{top:4%;font-size:11vh}footer{bottom:4%;gap:6px}footer span,#hint{font-size:14px}#word{top:57px;min-height:42px;font-size:20px;max-width:80%;padding:6px 12px}#steer{gap:4px 20%}#steer button{min-height:48px;font-size:17px}#progress{top:7px}.gold{font-size:18px;padding:6px 22px}}
+#air{pointer-events:none}
+#journal,#reply,#spot{background:#23183dea;color:white;box-shadow:0 3px #120c30;min-height:44px;font-size:15px}
+#reply,#spot{position:absolute;left:50%;transform:translateX(-50%);top:24%;width:max-content;max-width:94%}
+#spot{top:max(64px,12%);background:var(--sun);color:var(--ink);font-size:17px}
+#review button{background:#ffe5a6;margin-bottom:6px;width:100%}
+#review p{font-size:15px;margin:4px}
+footer{bottom:3.1%;gap:10px}
+#notice{text-align:center;width:88%}
+@media(max-height:620px){#reply{top:30%}footer{gap:5px}#sub{display:none}}
+#review button:disabled{background:#f1e5c7;color:#675877;box-shadow:none}
+#review button:disabled:active{transform:none}
+#round:has(#reply:not([hidden])) #word{position:relative;top:0;left:auto;transform:none;margin:max(68px,10vh) auto 10px}
+#round #reply{position:relative;top:0;left:auto;transform:none;margin:auto}
+#round{position:absolute;inset:0}
+@media(max-height:480px){#round:has(#reply:not([hidden])) #word{margin-top:56px;font-size:17px;min-height:40px;padding:5px 10px}}
+#backField{position:absolute;bottom:6%;left:50%;transform:translateX(-50%);min-width:max-content;color:var(--cream);background:var(--ink);box-shadow:0 3px #070412}
+.panel{grid-auto-rows:max-content;overscroll-behavior:contain}
+@media(max-height:735px){
+ .panel{padding:16px;gap:9px}
+ .panel h2{font-size:26px}
+ .panel p,#review p{font-size:14px}
+ #review{gap:4px;grid-template-columns:1fr 1fr}
+ #review div,#review p{grid-column:1/-1}
+ #review button{font-size:14px;padding:6px}
+}
+#language{position:absolute;right:12px;top:12px;padding:8px 15px;gap:7px;font-size:17px}
+#language svg{width:19px}
+#title{top:max(75px,10%);font-size:min(13vw,7.6vh,77px)}
+footer nav{display:flex;gap:10px;margin-top:4px}
+#intro nav button{font-size:16px;background:#28173fea;color:white;min-width:108px;box-shadow:0 3px #120c30;min-height:43px}
+#sub{font-weight:650;text-shadow:0 2px 3px #0b1630,0 0 10px #091f33}
+#play{max-width:94%;min-width:min(276px,89vw);padding:11px 16px}
+#recall{grid-column:1/-1;min-height:43px!important;justify-self:center;background:var(--sun);font-size:17px!important;padding:9px 22px!important}
+#name{font-size:clamp(14px,4vw,19px)}
+#review.trail{grid-template-columns:1fr;position:relative;gap:4px}
+#review.trail::before{content:"";position:absolute;width:7px;left:26px;top:24px;bottom:25px;background:#78c9d5;box-shadow:inset 2px 0 #2f94a4}
+#review.trail button{position:relative;display:flex;text-align:left;gap:11px;background:transparent;border-radius:18px;box-shadow:none;min-height:56px;padding:6px 9px;margin:0}
+#review.trail b{display:grid;place-items:center;background:#148881;border:2px solid #075658;box-shadow:0 3px #064c52;border-radius:50%;width:40px;height:40px;flex-shrink:0;color:white;font-size:21px}
+#review.trail .current{background:#ffe599;box-shadow:0 3px #efb451}
+#review.trail .current b{background:#ffbf33;color:var(--ink);border-color:#915317;box-shadow:0 3px #ad6620}
+#review.trail .locked b{background:#f3e3c5;color:#746251;border-color:#d1bda1;box-shadow:0 3px #cdb895}
+#review.trail span{flex:1;text-align:left;font-size:18px;color:inherit;line-height:1.12}
+#review.trail small{display:block;margin-top:3px;color:#70563d;font-size:13px;font-weight:530}
+#review.trail strong{font-size:16px;color:#086e64}
+#review.trail .locked strong{color:#967e63}
+#review.trail .perfect{color:#864100}
+#review.trail svg{width:18px;height:18px}
+@media(max-height:650px){#title{top:67px;font-size:min(12vw,7vh)}#sub{display:none}.panel:has(.trail){padding:14px 13px;gap:7px}#review.trail button{min-height:46px;padding:4px 9px}#review.trail span{font-size:16px}#review.trail small{font-size:12px}#review.trail b{width:36px;height:36px}#review.trail::before{left:23px}}
+@media(max-height:490px) and (orientation:landscape){#title{top:5%;font-size:9vh}footer{gap:4px;bottom:4%}#intro nav button{min-height:37px}}
+</style></head><body><canvas id="screen"></canvas><canvas id="air" aria-hidden="true"></canvas><main>
+<button id="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M5 5L19 19M5 19L19 5"/></svg></button>
+<button id="backField" hidden></button><section id="intro"><button id="language"><svg viewBox="0 0 24 24"><path d="M4 8h16l-4-4M20 16H4l4 4"/></svg><span id="languageName"></span></button><div id="title">Congo River<div>Adventure</div></div><footer><span id="sub"></span><button class="gold" id="play"></button><nav><button id="levels"></button><button id="journal"></button></nav></footer></section>
+<section id="round" hidden><button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5V19M16 5V19" stroke-width="5"/></svg></button>
+<div id="progress"><div id="name"></div><div id="dots"></div></div>
+<button id="word"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 4V20L7 15H3Z" fill="currentColor"/><path d="M16 8Q19 12 16 16M20 5Q24 12 20 19"/></svg><span id="term"></span></button>
+<button id="reply" hidden></button><button id="spot" hidden></button><div id="steer"><div id="hint" aria-live="polite"></div><button id="recall" hidden></button><button id="left"><svg viewBox="0 0 24 24"><path d="M18 19L6 7H17M6 7V18"/></svg><span></span></button><button id="right"><span></span><svg viewBox="0 0 24 24"><path d="M6 19L18 7H7M18 7V18"/></svg></button></div>
+<div id="notice" hidden aria-live="polite"></div></section>
+<div id="cover" hidden><div class="panel"><h2 id="headline"></h2><p id="summary"></p><div id="review"></div><button id="resume" class="gold"></button><button id="exit"></button></div></div>
+</main><script>
+'use strict';
+const deck=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('__DECK__'),x=>x.charCodeAt(0))));
+const models=__MESH__;
+// GAME
+</script></body></html>

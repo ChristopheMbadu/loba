@@ -49,34 +49,35 @@ struct ChunkyButtonStyle: ButtonStyle {
     var kind: Kind = .green
     var small = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var still
 
     private var colors: (face: Color, edge: Color, text: Color) {
-        guard enabled else { return (.line, .lineShade, .muted) }
+        guard enabled else { return (.line, .lineShade, .ink2) }
         switch kind {
-        case .green: return (.leaf, .leafShade, .white)
-        case .sky: return (.sky, .skyShade, .white)
-        case .sun: return (.sun, .sunShade, .ink)
-        case .outline: return (.white, .line, .sky)
-        case .danger: return (.coral, .coralShade, .white)
+        case .green: return (.mango, .mangoEdge, .nightEdge)
+        case .sky: return (.grape, .nightEdge, .white)
+        case .sun: return (.mango, .mangoEdge, .nightEdge)
+        case .outline: return (.white, .line, .grape)
+        case .danger: return (.coralShade, Color(hex:"8B2543"), .white)
         }
     }
 
     func makeBody(configuration: Configuration) -> some View {
         let c = colors, depth: CGFloat = configuration.isPressed ? 0 : 5
         configuration.label
-            .font(.text(small ? 15 : 17, .heavy))
-            .textCase(.uppercase)
-            .tracking(0.8)
+            .font(.display(small ? 17 : 20))
+            .multilineTextAlignment(.center)
             .foregroundStyle(c.text)
             .frame(maxWidth: small ? nil : .infinity)
-            .padding(.vertical, small ? 10 : 16)
-            .padding(.horizontal, small ? 18 : 20)
-            .background(RoundedRectangle(cornerRadius: 18).fill(c.face))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(kind == .outline ? Color.line : .clear, lineWidth: 2))
-            .background(RoundedRectangle(cornerRadius: 18).fill(c.edge).offset(y: depth))
+            .padding(.vertical, small ? 9 : 13)
+            .padding(.horizontal, small ? 15 : 20)
+            .frame(minHeight: small ? 44 : 52)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(c.face))
+            .overlay(RoundedRectangle(cornerRadius: 22,style: .continuous).strokeBorder(kind == .outline ? Color.line : .clear, lineWidth: 1.4))
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(c.edge).offset(y: depth))
             .offset(y: 5 - depth)
             .padding(.bottom, 5)
-            .animation(.spring(duration: 0.12), value: configuration.isPressed)
+            .animation(still ? nil : .spring(duration: 0.12), value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in if pressed { Sfx.play(.tap); Haptic.tap() } }
     }
 }
@@ -85,14 +86,14 @@ extension ButtonStyle where Self == ChunkyButtonStyle {
     static func chunky(_ kind: ChunkyButtonStyle.Kind = .green, small: Bool = false) -> ChunkyButtonStyle { .init(kind: kind, small: small) }
 }
 
-/// A white card with the soft bottom edge used all over Loba.
+/// Neutral card for choices and secondary content.
 struct CardModifier: ViewModifier {
     var selected = false
     var tint: Color = .sky
     func body(content: Content) -> some View {
         content
-            .background(RoundedRectangle(cornerRadius: 20).fill(.white).overlay(RoundedRectangle(cornerRadius: 20).fill(tint.opacity(selected ? 0.12 : 0))))
-            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(selected ? tint : Color.line, lineWidth: 2))
+            .background(RoundedRectangle(cornerRadius: 20).fill(TileTone.ivory.colors.surface).overlay(RoundedRectangle(cornerRadius: 20).fill(tint.opacity(selected ? 0.12 : 0))))
+            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(selected ? tint : Color.line, lineWidth: selected ? 2 : 1.25))
             .background(RoundedRectangle(cornerRadius: 20).fill(selected ? tint : Color.line).offset(y: 4))
             .padding(.bottom, 4)
     }
@@ -215,7 +216,7 @@ struct StatsBar: View {
             Button { BackgroundMusic.shared.toggleMute() } label: {
                 Image(systemName: BackgroundMusic.shared.mutedAll ? "speaker.slash.fill" : "speaker.wave.2.fill")
                     .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(BackgroundMusic.shared.mutedAll ? Color.muted : Color.sky)
+                    .foregroundStyle(BackgroundMusic.shared.mutedAll ? Color.ink2 : Color.grape)
                     .frame(width: 44, height: 44)
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
             }
@@ -225,7 +226,7 @@ struct StatsBar: View {
         }
         .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 14)
         .background(Color.paper)
-        .overlay(alignment: .bottom) { KubaBand(color: .cocoa, background: .sand, height: 8).opacity(0.9) }
+        .overlay(alignment: .bottom) { KubaBand(color: .grape, background: .sand, height: 6).opacity(0.56) }
     }
 
     private func stat(_ art: String, _ value: String, _ color: Color) -> some View {
@@ -274,11 +275,14 @@ struct UiSwitch: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach([UiLang.fr, .en], id: \.self) { lang in
-                Button(lang.rawValue.uppercased()) { Sfx.play(.tap); store.setUi(lang) }
-                    .font(.text(13, .heavy))
-                    .foregroundStyle(store.state.ui == lang ? Color.sky : .muted)
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(store.state.ui == lang ? .white : .clear).shadow(color: .black.opacity(store.state.ui == lang ? 0.08 : 0), radius: 0, y: 2))
+                let selected = store.state.ui == lang
+                Button { Sfx.play(.tap); store.setUi(lang) } label: {
+                    Text(lang.rawValue.uppercased()).font(.text(14,.heavy))
+                        .foregroundStyle(selected ? Color.white : Color.ink2)
+                        .frame(minWidth:44,minHeight:44)
+                        .background(RoundedRectangle(cornerRadius:13).fill(selected ? Color.grape : .clear))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .padding(3)
@@ -311,4 +315,46 @@ struct Bubble<Content: View>: View {
 extension View {
     /// Keeps a column of content at a comfortable reading width, centred, on large screens.
     func readable(_ max: CGFloat = 640) -> some View { frame(maxWidth: max).frame(maxWidth: .infinity) }
+}
+
+
+struct KapiDialogCard<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(spacing: -8) {
+            Image(decorative: "exit-kapi").resizable().scaledToFit()
+                .frame(height: 102).zIndex(1)
+            VStack(spacing: 14) {
+                Text(title)
+                    .font(.display(26)).foregroundStyle(Color.ink)
+                    .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+                content
+            }
+            .padding(22)
+            .gameTile(.ivory,radius:26)
+        }
+        .frame(maxWidth: 350)
+        .compositingGroup().shadow(color: Color.nightEdge.opacity(0.13), radius: 10, y: 5)
+    }
+}
+
+struct KapiDialogSheet<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            card
+            ScrollView { card }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .presentationBackground(.clear)
+        .presentationDragIndicator(.hidden)
+    }
+
+    private var card: some View {
+        KapiDialogCard(title: title) { content }.padding(20)
+    }
 }

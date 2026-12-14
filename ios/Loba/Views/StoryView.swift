@@ -148,6 +148,7 @@ struct StoryView: View {
         if next == 2 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { Sfx.play(.splash) } }
         Haptic.tap()
         meaning = nil
+        if next==last && code==store.state.lang { store.leagueEvent("story") }
         page = next
     }
 

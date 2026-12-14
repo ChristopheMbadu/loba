@@ -1,0 +1,167 @@
+{
+ "mbote": [
+  "Mbote",
+  "Bonjour",
+  "Hello"
+ ],
+ "sango_nini": [
+  "Sango nini?",
+  "Quoi de neuf ?",
+  "What's new?"
+ ],
+ "ozali_malamu": [
+  "Ozali malamu?",
+  "Tu vas bien ?",
+  "Are you well?"
+ ],
+ "nazali_malamu": [
+  "Nazali malamu",
+  "Je vais bien",
+  "I'm fine"
+ ],
+ "matondo": [
+  "Matondo",
+  "Merci",
+  "Thank you"
+ ],
+ "kende_malamu": [
+  "Kende malamu",
+  "Au revoir",
+  "Goodbye"
+ ],
+ "tikala_malamu": [
+  "Tikala malamu",
+  "Au revoir",
+  "Goodbye"
+ ],
+ "matondo_nazali_malamu": [
+  "Matondo nazali malamu",
+  "Merci, je vais bien",
+  "Thank you, I'm fine"
+ ],
+ "loba_malembe": [
+  "Loba malembe",
+  "Parle doucement",
+  "Speak slowly"
+ ],
+ "loba_lisusu": [
+  "Loba lisusu",
+  "Répète",
+  "Repeat"
+ ],
+ "nayoki_te": [
+  "Nayoki te",
+  "Je ne comprends pas",
+  "I don't understand"
+ ],
+ "ee": [
+  "Ee",
+  "Oui",
+  "Yes"
+ ],
+ "te": [
+  "Te",
+  "Non",
+  "No"
+ ],
+ "moninga": [
+  "Moninga",
+  "Ami",
+  "Friend"
+ ],
+ "mbisi": [
+  "Mbisi",
+  "Poisson",
+  "Fish"
+ ],
+ "nyama": [
+  "Nyama",
+  "Viande",
+  "Meat"
+ ],
+ "pondu": [
+  "Pondu",
+  "Feuilles de manioc",
+  "Cassava leaves"
+ ],
+ "nalingi_kolia_mbisi": [
+  "Nalingi kolia mbisi",
+  "Je veux manger du poisson",
+  "I want to eat fish"
+ ],
+ "zomi": [
+  "Zomi",
+  "10",
+  ""
+ ],
+ "wapi": [
+  "Wapi?",
+  "Où ?",
+  "Where?"
+ ],
+ "awa": [
+  "Awa",
+  "Ici",
+  "Here"
+ ],
+ "kuna": [
+  "Kuna",
+  "Là-bas",
+  "Over there"
+ ],
+ "lobi": [
+  "Lobi",
+  "Demain",
+  "Tomorrow"
+ ],
+ "nakoya_lobi": [
+  "Nakoya lobi",
+  "Je viendrai demain",
+  "I'll come tomorrow"
+ ],
+ "ntalo_makasi": [
+  "Ntalo makasi",
+  "C'est cher",
+  "It's expensive"
+ ],
+ "kitisa_ntalo": [
+  "Kitisa ntalo",
+  "Baisse le prix",
+  "Lower the price"
+ ],
+ "nalingi_kosomba_mbisi": [
+  "Nalingi kosomba mbisi",
+  "Je veux acheter du poisson",
+  "I want to buy fish"
+ ],
+ "nasepeli": [
+  "Nasepeli",
+  "Je suis content(e)",
+  "I'm happy"
+ ],
+ "nalembi": [
+  "Nalembi",
+  "Je suis fatigué(e)",
+  "I'm tired"
+ ],
+ "nasepeli_mingi": [
+  "Nasepeli mingi",
+  "Je suis très content",
+  "I'm very happy"
+ ],
+ "nalembi_lelo": [
+  "Nalembi lelo",
+  "Je suis fatigué aujourd'hui",
+  "I'm tired today"
+ ],
+ "tokende_kobina": [
+  "Tokende kobina!",
+  "Allons danser !",
+  "Let's go dancing!"
+ ],
+ "ntuku_mibale": [
+  "ntuku mibale",
+  "vingt",
+  "twenty"
+ ]
+}

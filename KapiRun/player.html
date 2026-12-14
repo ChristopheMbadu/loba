@@ -1,0 +1,89 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:;connect-src blob: data:;img-src blob: data:;media-src data: blob:;worker-src blob:">
+<title>Kapi Run</title>
+<style>
+*{box-sizing:border-box;touch-action:none;-webkit-tap-highlight-color:transparent}
+html,body,canvas{margin:0;width:100%;height:100%;overflow:hidden;background:#10382e;color:#fff6de}
+canvas{display:block;outline:0}
+aside{position:fixed;inset:0;display:grid;place-items:center;align-content:center;gap:18px;background:#10382e;font:bold 20px system-ui}
+#wait{background:linear-gradient(0deg,#072f27 2%,transparent 33%),url(data:image/jpeg;base64,__DAWN__) center center / cover no-repeat,#10382e;align-content:end;padding-bottom:8vh;font-size:clamp(20px,4vh,34px);text-shadow:0 2px 6px #082a22}
+#wait[hidden]{display:none}
+progress{accent-color:#ffd057;width:min(68vw,280px);height:12px}
+</style>
+</head>
+<body>
+<canvas id="screen" tabindex="0" aria-label="Kapi Run"></canvas>
+<aside id="wait">Kinshasa 2184<progress id="progress" aria-label="Kapi Run" max="1"></progress></aside>
+<script>
+function decode(s) {
+ const raw=atob(s), bytes=new Uint8Array(raw.length)
+ for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i)
+ return bytes
+}
+const data='__DECK__', hosted=data[0]!=='_'
+window.kapiDeck=hosted?new TextDecoder().decode(decode(data)):''
+const spinner=document.querySelector('aside'),meter=document.querySelector('progress')
+window.kapiSend=msg=>{
+ if(msg==='ready')spinner.hidden=true
+ if(window.webkit?.messageHandlers?.wires)window.webkit.messageHandlers.wires.postMessage(msg)
+ else if(window.WiresAudio)window.WiresAudio.postMessage(msg)
+}
+const problem=e=>{
+ console.error(e)
+ spinner.hidden=false
+ spinner.textContent=window.kapiDeck.includes('"fr":true')?'Impossible de démarrer Kapi Run.':'Could not start Kapi Run.'
+ kapiSend('error')
+}
+window.alert=problem
+</script>
+<script>__FRAMEWORK__</script>
+<script>__LOADER__</script>
+<script>
+async function asset(encoded,type) {
+ const source=new Blob([decode(encoded)]).stream().pipeThrough(new DecompressionStream('gzip'))
+ return URL.createObjectURL(new Blob([await new Response(source).arrayBuffer()],{type}))
+}
+async function launch(){
+ const canvas=document.querySelector('canvas')
+ // Unity's runner reads one mouse pointer. Translate a primary touch into
+ // that same stream and suppress WebKit's delayed compatibility click.
+ let finger=null
+ for(const [type,eventName] of [['touchstart','mousedown'],['touchmove','mousemove'],['touchend','mouseup'],['touchcancel','mouseup']]){
+   window.addEventListener(type,event=>{
+     if(event.target!==canvas)return
+     event.preventDefault()
+     event.stopImmediatePropagation()
+     const changed=event.changedTouches
+     if(type==='touchstart' && finger===null && changed.length)finger=changed[0].identifier
+     for(let k=0;k<changed.length;k++){
+       const t=changed[k]
+       if(t.identifier!==finger)continue
+       const point={bubbles:true,cancelable:true,view:window,button:0,buttons:eventName==='mouseup'?0:1,
+          screenX:t.screenX,screenY:t.screenY,clientX:t.clientX,clientY:t.clientY}
+       if(type==='touchstart')canvas.dispatchEvent(new MouseEvent('mousemove',point))
+       canvas.dispatchEvent(new MouseEvent(eventName,point))
+       if(eventName==='mouseup')finger=null
+       break
+     }
+   },{capture:true,passive:false})
+ }
+ const config={companyName:'Congolingo',productName:'Kapi Run',productVersion:'1.0',devicePixelRatio:Math.min(devicePixelRatio,1.65),
+  dataUrl:await asset('__FILES__','application/octet-stream'),
+  frameworkUrl:'about:blank',
+  codeUrl:await asset('__WASM__','application/wasm'),
+  streamingAssetsUrl:'about:blank',autoSyncPersistentDataPath:false,
+  ...(hosted?{unityFileSystemInit:()=>{}}:{})}
+ const player=await createUnityInstance(canvas,config,v=>meter.value=v)
+ spinner.hidden=true
+ canvas.focus()
+ for(const url of [config.dataUrl,config.codeUrl]) URL.revokeObjectURL(url)
+ window.addEventListener('pagehide',()=>player.Quit(),{once:true})
+}
+launch().catch(problem)
+</script>
+</body>
+</html>

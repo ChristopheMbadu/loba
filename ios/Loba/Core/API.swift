@@ -94,12 +94,23 @@ enum API {
         try session(await call("/api/learn/login", method: "POST", body: ["email": email, "password": password]))
     }
 
+    static func requestReset(email: String, language: String) async throws {
+        _ = try await call("/api/learn/forgot-password", method: "POST", body: ["email": email, "lang": language, "delivery": "code"])
+    }
+
+    static func resetPassword(email: String, code: String, password: String) async throws {
+        _ = try await call("/api/learn/reset-password", method: "POST", body: ["email": email, "code": code, "password": password])
+    }
+
     static func logout() async throws { _ = try await call("/api/learn/logout", method: "POST") }
 
     static func rename(_ name: String) async throws { _ = try await call("/api/learn/profile", method: "PUT", body: ["name": name]) }
 
     static func deleteAccount(password: String) async throws {
-        _ = try await call("/api/learn/account", method: "DELETE", body: ["password": password])
+        let response = try await call("/api/learn/account", method: "DELETE", body: ["password": password, "confirm": true])
+        guard response["ok"] as? Bool == true else {
+            throw APIError(status: 500, message: L("Suppression non confirmée. Réessaie.", "Account deletion could not be confirmed. Please try again."))
+        }
     }
 
     static func saveProgress(_ state: [String: Any]) async throws {
@@ -118,4 +129,15 @@ enum API {
     }
 
     static func audioURL(_ id: String) -> URL { url("/api/v1/audio/\(id)") }
+}
+
+extension API {
+    static func league(lang:String,owner:String,week:String,events:[LeagueEvent],action:String,code:String) async throws -> LeagueReply? {
+        let batch=try JSONSerialization.jsonObject(with:JSONEncoder().encode(events))
+        let response=try await call("/api/learn/league",method:"POST",body:[
+            "lang":lang,"owner":owner,"week":week,"events":batch,"action":action,"code":code
+        ])
+        if response["left"] as? Bool == true{return nil}
+        return try JSONDecoder().decode(LeagueReply.self,from:JSONSerialization.data(withJSONObject:response))
+    }
 }

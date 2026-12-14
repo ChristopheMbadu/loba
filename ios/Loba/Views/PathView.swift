@@ -46,6 +46,7 @@ struct TabsView: View {
     private func tabPage(_ view: some View, _ art: String, _ label: String, _ tag: Int) -> some View {
         VStack(spacing: 0) {
             StatsBar().frame(maxWidth: 760)
+            if tag == 0 { UpdateBanner().frame(maxWidth:760) }
             view.frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
         }
@@ -69,25 +70,25 @@ struct TabsView: View {
                                 .background(Circle().fill(Color.coral)).offset(x: 10, y: -6)
                         }
                     }
-                Text(label).font(.text(13, .heavy)).foregroundStyle(on ? Color.sky : .muted).lineLimit(1).minimumScaleFactor(0.8)
+                Text(label).font(.text(13, .heavy)).foregroundStyle(on ? Color.grape : .ink2).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(width: 84).padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 16).fill(on ? Color.skyTint : .clear))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(on ? Color.sky.opacity(0.5) : .clear, lineWidth: 2))
+            .background(RoundedRectangle(cornerRadius: 16).fill(on ? TileTone.lilac.colors.surface : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(on ? Color.grape.opacity(0.35) : .clear, lineWidth: 2))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label).accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
     }
 
-    /// The bar at the bottom is paper too, edged in cocoa, with cocoa labels.
+    /// The bar at the bottom is paper too, with the same violet selection as Practice.
     private static func dressTabBar() {
         let look = UITabBarAppearance()
         look.configureWithOpaqueBackground()
         look.backgroundColor = UIColor(Color.paper)
-        look.shadowColor = UIColor(Color.cocoa.opacity(0.35))
+        look.shadowColor = UIColor(Color.line)
         for item in [look.stackedLayoutAppearance, look.inlineLayoutAppearance, look.compactInlineLayoutAppearance] {
-            item.selected.titleTextAttributes = [.foregroundColor: UIColor(Color.cocoa)]
-            item.normal.titleTextAttributes = [.foregroundColor: UIColor(Color.cocoa.opacity(0.55))]
+            item.selected.titleTextAttributes = [.foregroundColor: UIColor(Color.grape)]
+            item.normal.titleTextAttributes = [.foregroundColor: UIColor(Color.ink2)]
         }
         UITabBar.appearance().standardAppearance = look
         UITabBar.appearance().scrollEdgeAppearance = look
@@ -143,7 +144,7 @@ struct PathView: View {
                 picked = nil
                 if store.state.hearts > 0 { playing = target } else { noHearts = true }
             }
-            .presentationDetents([.height(250)])
+            .presentationDetents([.height(285), .large]).presentationDragIndicator(.visible)
         }
         .sheet(item: $guide) { unit in GuideSheet(unit: unit).presentationDetents([.medium, .large]) }
         .fullScreenCover(item: $playing) { LessonView(mode: .lesson($0.unit, $0.index)) }
@@ -181,52 +182,36 @@ private struct UnitSection: View {
             let split = name.range(of: " — ") ?? name.range(of: "! ")
             let title = split.map { String(name[..<$0.lowerBound]) + (name[$0] == "! " ? "!" : "") } ?? name
             let subtitle = split.map { String(name[$0.upperBound...]) } ?? ""
-            let forest = unlocked ? Color(hex: "10432C") : Color.muted
-            let outline = unlocked ? Color(hex: "482C1A") : Color.lineShade
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("\(L("Unité", "Unit")) \(number) · \(unit.words.count) \(L("mots", "words"))".uppercased())
-                        .font(.text(12, .heavy)).tracking(1).foregroundStyle(forest)
-                    Text(title).font(.display(23)).foregroundStyle(forest)
-                    if !subtitle.isEmpty {
-                        Text(subtitle).font(.text(16, .bold)).foregroundStyle(outline)
-                    }
+            let current = isCurrent && unlocked
+            HStack(spacing:10) {
+                VStack(alignment:.leading,spacing:3) {
+                    Text("\(L("Unité", "Unit")) \(number) · \(unit.words.count) \(L("mots", "words"))")
+                        .font(.text(14,.heavy)).foregroundStyle(current ? Color.mango : .ink2)
+                    Text(title).font(.display(24)).foregroundStyle(current ? Color.creamInk : .ink)
+                    if !subtitle.isEmpty { Text(subtitle).font(.text(15,.bold)).foregroundStyle(current ? Color.white : .ink2) }
                     if unlocked {
-                        HStack(spacing: 0) {
-                            ForEach(0..<lessonsPerUnit, id: \.self) { index in
-                                if index > 0 {
-                                    Rectangle().fill(index < done ? Color.sun : Color.line).frame(width: 14, height: 2)
-                                }
-                                Circle().fill(index < done ? Color.sun : Color.line).frame(width: 9, height: 9)
+                        HStack(spacing:4) {
+                            ForEach(0..<lessonsPerUnit,id:\.self) { i in
+                                Capsule().fill(i < done ? (current ? Color.mango : .leafShade) :
+                                               (current ? Color.white.opacity(0.3) : .line))
+                                .frame(width:18,height:6)
                             }
-                        }
-                        .padding(.top, 3)
-                        .accessibilityElement(children: .ignore).accessibilityLabel("\(done)/\(lessonsPerUnit)")
+                        }.padding(.top,5).accessibilityElement(children:.ignore)
+                            .accessibilityLabel(L("\(done) leçons sur \(lessonsPerUnit)","\(done) of \(lessonsPerUnit) lessons"))
                     }
-                }
-                Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 8) {
-                    HStack(spacing: 2) {
-                        ForEach(0..<5) { i in
-                            Image(systemName: "diamond").font(.system(size: 9, weight: .heavy))
-                                .foregroundStyle(i.isMultiple(of: 2) ? forest : Color.sun)
-                        }
-                    }.accessibilityHidden(true)
-                    if !unit.tip.isEmpty {
-                        Button { Sfx.play(.tap); guide = unit } label: {
-                            Label(L("Guide", "Guide"), systemImage: "book")
-                                .font(.text(15, .heavy)).foregroundStyle(forest)
-                                .padding(.horizontal, 13).frame(minHeight: 44)
-                                .background(RoundedRectangle(cornerRadius: 15).fill(unlocked ? Color(hex: "FFDA78") : Color.line))
-                        }.buttonStyle(.plain)
-                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+                if !unit.tip.isEmpty {
+                    Button { guide = unit } label: {
+                        HStack(spacing:6) {
+                            Image(systemName:"book.fill")
+                            Text(L("Guide","Guide"))
+                        }.fixedSize()
+                    }.buttonStyle(.chunky(current ? .sun : .outline,small:true))
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 16).fill(Color(hex: "FFF9EF")))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(outline, lineWidth: 1.5))
-            .background(RoundedRectangle(cornerRadius: 16).fill(outline).offset(y: 3))
-            .padding(.horizontal, 16).padding(.top, 18).zIndex(1)
+            .padding(.horizontal,16).padding(.vertical,14)
+            .gameTile(current ? .dusk : unlocked ? .mint : .ivory,radius:24)
+            .padding(.horizontal,18).padding(.top,16).zIndex(1)
 
             GeometryReader { geo in
                 let width = geo.size.width
@@ -281,6 +266,7 @@ private struct NodeView: View {
     let index: Int
     let colors: (Color, Color)
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
     @SwiftUI.State private var pulse = false
 
     var body: some View {
@@ -288,7 +274,7 @@ private struct NodeView: View {
         let edge: Color = state == .locked ? .lineShade : state == .done ? .sunShade : colors.1
         Button(action: { Sfx.play(.tap); Haptic.tap(); action() }) {
             ZStack {
-                if state == .current {
+                if state == .current && !still {
                     // Ripples spreading from the stone the learner is on.
                     ForEach(0..<2, id: \.self) { i in
                         Ellipse().stroke(colors.0.opacity(pulse ? 0 : 0.55), lineWidth: 4)
@@ -307,14 +293,14 @@ private struct NodeView: View {
         .disabled(state == .locked)
         .overlay(alignment: .top) {
             if state == .current {
-                Text(L("Commencer", "Start")).font(.text(13, .heavy)).textCase(.uppercase).foregroundStyle(colors.0)
+                Text(L("Commencer", "Start")).font(.display(16)).foregroundStyle(Color.grape)
                     .padding(.horizontal, 12).padding(.vertical, 7)
                     .background(RoundedRectangle(cornerRadius: 11).fill(.white).shadow(color: .black.opacity(0.12), radius: 0, y: 3))
                     .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color.line, lineWidth: 2))
                     .fixedSize().offset(y: pulse ? -44 : -38).allowsHitTesting(false)
             }
         }
-        .onAppear { if state == .current { withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { pulse = true } } }
+        .onAppear { if state == .current && !still { withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { pulse = true } } }
     }
 }
 
@@ -362,14 +348,12 @@ private struct StartSheet: View {
 
     var body: some View {
         let replay = target.index < Rules.unitProgress(store.state, target.unit)
-        VStack(alignment: .leading, spacing: 10) {
-            Text(target.unit.name(store.state.ui)).font(.display(24)).foregroundStyle(Color.ink)
-            Text("\(L("Leçon", "Lesson")) \(target.index + 1) \(L("sur", "of")) \(lessonsPerUnit) · " + [L("Découvre les premiers mots", "Meet the first words"), L("Découvre la suite", "Meet the rest"), L("Mélange et premières phrases", "Mix and first sentences"), L("Écris et construis", "Type and build")][target.index % 4])
-                .font(.text(16)).foregroundStyle(Color.ink2)
-            Spacer(minLength: 4)
-            Button(replay ? L("Refaire · +10 XP", "Replay · +10 XP") : L("Commencer · +10 XP", "Start · +10 XP"), action: start).buttonStyle(.chunky(.green))
-        }
-        .padding(24)
+        ScrollView {
+            VStack(alignment:.leading,spacing:16) {
+                GameIntro(art:"books",title:target.unit.name(store.state.ui),detail:"\(L("Leçon", "Lesson")) \(target.index + 1) \(L("sur", "of")) \(lessonsPerUnit) · " + [L("Découvre les premiers mots", "Meet the first words"), L("Découvre la suite", "Meet the rest"), L("Mélange et premières phrases", "Mix and first sentences"), L("Écris et construis", "Type and build")][target.index % 4],tone:.lilac)
+                Button(replay ? L("Refaire · +10 XP", "Replay · +10 XP") : L("Commencer · +10 XP", "Start · +10 XP"), action: start).buttonStyle(.chunky(.green))
+            }.padding(20)
+        }.background(Color.paper)
     }
 }
 
@@ -378,37 +362,23 @@ private struct GuideSheet: View {
     let unit: Unit
     @State private var playing: Int?
     @State private var heard = Set<Int>()
-    private let forest = Color(hex: "0d4128")
-    private let outline = Color(hex: "422519")
     private var total: Int { unit.words.filter { $0.audio != nil }.count }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                VStack(spacing: 14) {
-                    HStack {
-                        Image(decorative: "guide-dj").resizable().scaledToFit().frame(width: 116)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(unit.name(store.state.ui)).font(.display(29))
-                            Text(L("Touche une case pour écouter.", "Tap a pad to hear the word.")).font(.text(15, .bold))
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }.foregroundStyle(forest)
-                    HStack {
-                        if total > 0 && total <= 12 {
-                            ForEach(0..<total, id: \.self) { i in
-                                Circle().fill(i < heard.count ? Color.coral : Color.paper).frame(width: 8, height: 8)
-                            }
-                        }
-                        Spacer()
-                        Text(L("\(heard.count) sur \(total) écoutés", "\(heard.count) of \(total) heard"))
-                            .font(.text(15, .heavy)).foregroundStyle(.white)
-                    }.padding(12).background(forest, in: Capsule())
-                }.padding(16).padding(.top, 8).background(Color(hex: "ffc324"))
+                GameIntro(art:"listen",title:unit.name(store.state.ui),
+                    detail:L("Touche un mot pour l’écouter.","Tap a word to hear it."),tone:.lilac)
+                    .padding(.horizontal,14).padding(.top,20)
+                HStack(spacing:10) {
+                    Meter(value:Double(heard.count)/Double(max(1,total)),color:.grape,height:10)
+                    Text(L("\(heard.count) sur \(total) écoutés", "\(heard.count) of \(total) heard"))
+                        .font(.text(14,.heavy)).foregroundStyle(Color.ink2).fixedSize()
+                }.padding(.horizontal,18)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), spacing: 14) {
                     ForEach(unit.words.indices, id: \.self) { i in pad(i) }
                 }.padding(.horizontal, 14)
-                KubaBand(color: forest, background: .sand, height: 10)
-                if !unit.tip.isEmpty { Text(unit.tip).font(.text(15)).foregroundStyle(Color.cocoa).padding(.horizontal) }
+                if !unit.tip.isEmpty { Text(unit.tip).font(.text(15)).foregroundStyle(Color.ink2).padding(.horizontal) }
             }.padding(.bottom, 18)
         }.background(Color.paper).presentationDragIndicator(.visible)
         .onDisappear { Voice.stop() }
@@ -416,7 +386,6 @@ private struct GuideSheet: View {
 
     private func pad(_ i: Int) -> some View {
         let word = unit.words[i], active = playing == i
-        let shape = RoundedRectangle(cornerRadius: 18)
         return Button {
             Voice.stop()
             playing = i
@@ -433,11 +402,9 @@ private struct GuideSheet: View {
                 Text(word.term).font(.display(22))
                 Text(word.meaning(store.state.ui)).font(.text(15))
             }.padding(12).frame(maxWidth: .infinity, minHeight: 108, alignment: .leading)
-            .foregroundStyle(active ? .white : forest)
-            .background(active ? Color(hex: "087555") : Color.paper, in: shape)
-            .overlay(shape.strokeBorder(outline, lineWidth: 2))
-            .background(shape.fill(outline).offset(y: active ? 1 : 4))
-            .offset(y: active ? 3 : 0)
+            .foregroundStyle(active ? Color.white : .ink)
+            .gameTile(active ? .dusk : heard.contains(i) ? .mint : .ivory,depth:active ? 1 : 4)
+            .padding(.top,active ? 3 : 0)
         }.buttonStyle(.plain).disabled(word.audio == nil)
     }
 }
@@ -458,8 +425,8 @@ private struct TodayCard: View {
             Spacer(minLength: 8)
             WeekDots()
         }
-        .padding(.horizontal, 14).padding(.vertical, 12).card()
-        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 2)
+        .padding(.horizontal, 14).padding(.vertical, 12).gameTile(done ? .mint : .ivory)
+        .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 2)
     }
 }
 
@@ -475,9 +442,9 @@ private struct WeekDots: View {
                 let day = calendar.date(byAdding: .day, value: -back, to: today)!
                 let lit = store.state.activeDays.contains(Game.dayKey(day))
                 VStack(spacing: 5) {
-                    Text(day.formatted(.dateTime.weekday(.narrow).locale(Locale(identifier: store.state.ui.rawValue)))).font(.text(11, .heavy)).foregroundStyle(back == 0 ? Color.sunShade : .muted)
+                    Text(day.formatted(.dateTime.weekday(.narrow).locale(Locale(identifier: store.state.ui.rawValue)))).font(.text(11, .heavy)).foregroundStyle(back == 0 ? Color.grape : .ink2)
                     Circle().fill(lit ? Color.sun : Color.line).frame(width: 12, height: 12)
-                        .overlay(Circle().strokeBorder(back == 0 && !lit ? Color.sun : .clear, lineWidth: 2))
+                        .overlay(Circle().strokeBorder(back == 0 && !lit ? Color.grape : .clear, lineWidth: 2))
                 }
             }
         }

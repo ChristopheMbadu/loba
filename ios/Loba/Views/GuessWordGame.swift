@@ -55,7 +55,7 @@ struct GuessWordGame: View {
 
     private var backdrop: Color {
         if let feedback { return feedback ? Color(hex: "087844") : Color(hex: "BA3044") }
-        return horizontal ? Color(hex: "143957") : Color.paper
+        return horizontal ? Color.dusk : Color.paper
     }
 
     private var content: some View {
@@ -72,9 +72,8 @@ struct GuessWordGame: View {
             Spacer()
             switch phase {
             case .intro:
-                FriendView(clip: .bonoboWelcome, size: 96, pause: 1.2)
-                KubaBand(height: 8).frame(maxWidth: 170).clipShape(Capsule())
-                Text(L("Devine le mot", "Guess the word")).font(.display(32))
+                GameIntro(art:"guess",title:L("Devine le mot","Guess the word"),detail:L("Jouez à deux.","Play with a partner."),tone:.lilac)
+                    .multilineTextAlignment(.leading)
                 Text(L("Tiens le téléphone contre ton front, écran vers ton partenaire. Ton partenaire décrit le mot sans le dire. Devine-le dans la langue que tu apprends.", "Hold the phone to your forehead with the screen facing your partner. They describe the word without saying it. Guess it aloud in the language you’re learning."))
                 Text(L("Incline l’écran vers le sol si tu trouves, vers le ciel pour passer. Tu peux aussi toucher les boutons.", "Tilt the screen toward the floor for correct or toward the ceiling to pass. You can also tap the buttons."))
                 HStack {
@@ -89,8 +88,8 @@ struct GuessWordGame: View {
                                     .font(.text(14, .heavy))
                             }
                             .frame(maxWidth: .infinity).padding(.vertical, 8)
-                            .background(source == slot ? Color.sunTint : .white, in: RoundedRectangle(cornerRadius: 16))
-                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(source == slot ? Color.sun : Color.line, lineWidth: 2))
+                            .background(source == slot ? TileTone.lilac.colors.surface : .white, in: RoundedRectangle(cornerRadius: 16))
+                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(source == slot ? Color.grape : Color.line, lineWidth: 2))
                         }.buttonStyle(.plain).accessibilityAddTraits(source == slot ? .isSelected : [])
                     }
                 }
@@ -163,6 +162,9 @@ struct GuessWordGame: View {
         }
         .font(.text(18)).foregroundStyle(horizontal ? Color.white : Color.ink).multilineTextAlignment(.center)
         .padding(20).readable(horizontal ? 900 : 620).background(backdrop.ignoresSafeArea())
+        .onChange(of:phase) { _,next in
+            if next == .recap && scored>0 { AppStore.shared.leagueEvent("guess") }
+        }
         .task(id: scenePhase == .active ? feedback : nil) {
             guard feedback != nil, scenePhase == .active else { return }
             do { try await Task.sleep(for: .milliseconds(900)) } catch { return }
@@ -236,6 +238,7 @@ struct GuessWordGame: View {
         guard phase == .playing, feedback == nil, seconds > 0 else { return }
         feedback = correct
         if correct {
+            if source==0 { AppStore.shared.leagueEvent("word",term:deck[index].term) }
             scored += 1
             Sfx.play(.correct, min(scored, 5))
             Haptic.success()

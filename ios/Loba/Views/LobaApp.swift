@@ -1,9 +1,11 @@
+import AVFoundation
 import AuthenticationServices
 import CryptoKit
 import SwiftUI
 
 @main
 struct LobaApp: App {
+    @UIApplicationDelegateAdaptor(UpdateDelegate.self) private var updateDelegate
     @State private var store = AppStore.shared
     @Environment(\.scenePhase) private var phase
 
@@ -12,9 +14,12 @@ struct LobaApp: App {
             RootView()
                 .environment(store)
                 .preferredColorScheme(.light)
-                .tint(.sky)
+                .tint(.grape)
                 .task { Sfx.warmUp(); BackgroundMusic.shared.foreground(true); await store.start() }
                 .task { await DRC.refresh() }
+                .task(id: phase) {
+                    if phase == .active { await AppUpdates.shared.refresh() }
+                }
                 .onChange(of: phase) { _, new in
                     BackgroundMusic.shared.foreground(new == .active)
                     if new == .active { store.tick() } else if new == .background { store.flush() }
@@ -26,6 +31,15 @@ struct LobaApp: App {
 struct RootView: View {
     @Environment(AppStore.self) private var store
     @State private var launched = false
+    @State private var radio: RadioLaunch?
+    private func enterApp() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration:0.32)) { launched = true }
+    }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var quietReason: QuietReason?
+    private enum QuietReason { case appMuted, volume }
+    @State private var showSoundNotice = false
 
     var body: some View {
         ZStack {
@@ -38,25 +52,105 @@ struct RootView: View {
                     TabsView()
                 }
             }
-            if !launched { SplashView().transition(.opacity.combined(with: .scale(scale: 1.08))).zIndex(1) }
+            if !launched {
+                SplashView(skip:enterApp) { mix in
+                    radio = RadioLaunch(mix: mix, owner: store.radioKey)
+                    enterApp()
+                }.transition(reduceMotion ? .opacity : .opacity.combined(with:.scale(scale:1.05))).zIndex(1)
+            }
+        }
+        .fullScreenCover(item: $radio) { session in
+            KapiRadio(mix: session.mix, key: session.owner)
         }
         .task {
             // Long enough to be seen. Someone already known to this phone goes straight in; otherwise wait
             // for the server's answer (a session may exist), but never more than a few seconds.
-            // The brand settles at 3.6 seconds. Hold it for one more second.
-            try? await Task.sleep(for: .seconds(DebugFlags.quick ? 0 : 4.6))
+            // Let both waves finish, with a short static greeting for Reduce Motion.
+            try? await Task.sleep(for: .seconds(DebugFlags.quick ? 0 : (reduceMotion ? 2.5 : KapiClip.mbote.duration * 2 + 0.12)))
             for _ in 0..<30 where !store.admitted && !store.ready { try? await Task.sleep(for: .seconds(0.1)) }
-            withAnimation(.easeInOut(duration: 0.4)) { launched = true }
+            if !launched && !Task.isCancelled { enterApp() }
+        }
+        .task(id: launched && scenePhase == .active) {
+            guard launched, scenePhase == .active else { return }
+            while !Task.isCancelled {
+                let reason: QuietReason? = BackgroundMusic.shared.mutedAll ? .appMuted :
+                    AVAudioSession.sharedInstance().outputVolume <= 0 ? .volume : nil
+                if reason == nil {
+                    showSoundNotice = false
+                } else if quietReason == nil {
+                    showSoundNotice = true
+                }
+                quietReason = reason
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            }
+        }
+        .accessibilityHidden(showSoundNotice)
+        .overlay {
+            if showSoundNotice, let quietReason {
+                ZStack {
+                    Color.black.opacity(0.58).ignoresSafeArea()
+                    ViewThatFits(in: .vertical) {
+                        soundCard(quietReason)
+                        ScrollView { soundCard(quietReason) }
+                    }.padding(20)
+                }
+                .accessibilityAddTraits(.isModal)
+                .accessibilityAction(.escape, dismissSoundCard)
+            }
         }
         .background(GeometryReader { geo in
             Color.clear.onAppear { Tablet.shared.size = geo.size }.onChange(of: geo.size) { _, new in Tablet.shared.size = new }
         })
+        .accessibilityHidden(store.showDeletionReceipt)
+        .overlay {
+            if store.showDeletionReceipt {
+                ZStack {
+                    Color.black.opacity(0.58).ignoresSafeArea()
+                    ViewThatFits(in: .vertical) {
+                        deletionReceipt
+                        ScrollView { deletionReceipt }
+                    }.padding(20)
+                }
+                .accessibilityAddTraits(.isModal)
+                .accessibilityAction(.escape) { store.showDeletionReceipt = false }
+            }
+        }
         .animation(.easeInOut(duration: 0.3), value: store.admitted)
         .animation(.easeInOut(duration: 0.3), value: store.state.onboarded)
         #if DEBUG
         .modifier(DebugLaunch())
         #endif
     }
+
+    private func dismissSoundCard() {
+        showSoundNotice = false
+    }
+
+    private func soundGuidance(_ reason: QuietReason) -> String {
+        switch reason {
+        case .appMuted: return L("Le son est coupé dans CongoLingo. Réactive-le dans les réglages du jeu pour entendre les mots.", "CongoLingo is muted. Turn sound back on in the game settings to hear the words.")
+        case .volume: return L("Ton volume est à zéro. Monte-le pour entendre Kapi.", "Your volume is at zero. Turn it up to hear Kapi.")
+        }
+    }
+
+    private func soundCard(_ reason: QuietReason) -> some View {
+        KapiDialogCard(title: L("Écoute avec Kapi", "Listen with Kapi")) {
+            Text(soundGuidance(reason))
+                .font(.text(17)).foregroundStyle(Color.ink2).multilineTextAlignment(.center)
+            Button(L("C’est parti !", "Let’s play!"), action: dismissSoundCard)
+                .buttonStyle(.chunky(.green))
+        }
+    }
+
+    private var deletionReceipt: some View {
+        KapiDialogCard(title: L("Compte supprimé", "Account deleted")) {
+            Text(L("Ton compte CongoLingo et ta progression ont été supprimés.", "Your CongoLingo account and learning progress have been deleted."))
+                .font(.text(16)).foregroundStyle(Color.ink2).multilineTextAlignment(.center)
+            Button("OK") { store.showDeletionReceipt = false }
+                .buttonStyle(.chunky(.green))
+        }
+    }
+
 }
 
 enum DebugFlags {
@@ -78,7 +172,7 @@ struct DebugLaunch: ViewModifier {
                 store.continueAsGuest()
                 // `-screen onboarding` stops on the two questions asked before the first lesson.
                 if !store.state.onboarded && Self.screen != "onboarding" { store.finishOnboarding(lang: "ln", goal: 20) }
-                if ["lesson", "build", "review", "puzzle", "puzzles", "map", "phrasebook", "guess", "widgets", "widgets2", "basics"].contains(Self.screen ?? "") { cover = Self.screen }
+                if ["lesson", "build", "review", "puzzle", "puzzles", "map", "phrasebook", "guess", "widgets", "widgets2", "basics", "kapicall"].contains(Self.screen ?? "") { cover = Self.screen }
                 // `-landscape` turns an iPad on its side and `-portrait` stands it back up, for screenshots.
                 let args = ProcessInfo.processInfo.arguments
                 if args.contains("-landscape") || args.contains("-portrait"), let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
@@ -86,7 +180,8 @@ struct DebugLaunch: ViewModifier {
                 }
             }
             .fullScreenCover(item: $cover) { name in
-                if name == "basics" { BasicsGame() }
+                if name == "kapicall" { SpeakWithKapi() }
+                else if name == "basics" { BasicsGame() }
                 else if name == "widgets" || name == "widgets2" { WidgetGallery(second: name == "widgets2") }
                 else if name == "phrasebook" { PhrasebookView(key: Notebook.key(store), words: Rules.unlockedWords(store.state, store.units).filter(\.guessWord), ui: store.state.ui) }
                 else if name == "guess" { GuessWordGame(words: Rules.unlockedWords(store.state, store.units).filter(\.guessWord), ui: store.state.ui, notebook: Notebook.key(store)) }
@@ -180,7 +275,7 @@ struct LandingView: View {
                     .frame(maxWidth: .infinity)
                     .background(alignment: .top) {
                         UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30).fill(Color.paper).ignoresSafeArea(edges: .bottom)
-                            .overlay(alignment: .top) { KubaBand(color: .cocoa, background: .sand, height: 12).padding(.horizontal, 30).offset(y: 8) }
+                            .overlay(alignment: .top) { KubaBand(color: .grape, background: .sand, height: 6).opacity(0.56).padding(.horizontal, 30).offset(y: 8) }
                     }
                 }
             }
@@ -224,7 +319,7 @@ struct LandingView: View {
             .overlay(alignment: .topLeading) {
                 Bubble {
                     VStack(spacing: 0) {
-                        Text(g.0).font(.display(24)).foregroundStyle(Color.skyShade)
+                        Text(g.0).font(.display(24)).foregroundStyle(Color.grape)
                         Text(g.1).font(.text(14)).foregroundStyle(Color.muted)
                     }
                 }
@@ -327,6 +422,8 @@ struct AuthView: View {
     @State private var error = ""
     @State private var busy = false
     @State private var google = GoogleSignIn()
+    @State private var recovering = false
+    @State private var resetComplete = false
 
     private var valid: Bool {
         email.contains("@") && password.count >= 8 && (mode == .login || !name.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -335,21 +432,25 @@ struct AuthView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                ZStack(alignment: .bottomLeading) {
-                    Scenery(water: 0).frame(height: 150)
-                    HStack(alignment: .bottom, spacing: 4) {
-                        KapiView(mood: mode == .signup ? .cheer : .hello, height: 104)
-                        Bubble { Text(mode == .signup ? L("Enchanté !", "Nice to meet you!") : L("Te revoilà !", "Welcome back!")).font(.text(16, .bold)).foregroundStyle(Color.ink) }
-                            .padding(.bottom, 34)
+                GameScene {
+                    HStack(spacing:0) {
+                        VStack(alignment:.leading,spacing:6) {
+                            Text(mode == .signup ? L("Crée ton compte", "Create your account") : L("Connexion", "Sign in"))
+                                .font(.display(27)).foregroundStyle(Color.creamInk).accessibilityAddTraits(.isHeader)
+                            Text(mode == .signup ? L("Retrouve tes progrès sur tous tes appareils.", "Keep your progress on every device.") : L("Reprends là où tu t’es arrêté.", "Pick up where you left off."))
+                                .font(.text(15,.bold)).foregroundStyle(.white)
+                        }.fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading)
+                            .padding(.leading,18).padding(.vertical,20)
+                        Color.clear.frame(width:124,height:142).overlay(alignment:.top) {
+                            beatPortrait.resizable().scaledToFit().frame(width:126).padding(.top,10)
+                        }.accessibilityHidden(true)
                     }
-                    .padding(.leading, 10)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 24))
-                .overlay(alignment: .bottom) { KubaBand(color: .cocoa, background: .sand, height: 10).padding(.horizontal, 18).offset(y: 5) }
-                .padding(.bottom, 4)
-                Text(mode == .signup ? L("Crée ton compte", "Create your account") : L("Connexion", "Sign in")).font(.display(30)).foregroundStyle(Color.ink)
-                Text(mode == .signup ? L("Ta progression te suit sur tous tes appareils.", "Your progress follows you on every device.") : L("Reprends là où tu t’es arrêté.", "Pick up where you left off."))
-                    .font(.text(16)).foregroundStyle(Color.ink2)
+                if mode == .signup {
+                    Label(L("Pour entendre les mots, désactive le mode silencieux et monte le volume.", "To hear each word, turn off Silent Mode and turn up the volume."), systemImage: "speaker.wave.2")
+                        .font(.text(15,.bold)).foregroundStyle(Color.ink)
+                        .fixedSize(horizontal:false,vertical:true).padding(14).gameTile(.blue)
+                }
 
                 if store.googleAvailable {
                     Button {
@@ -366,8 +467,13 @@ struct AuthView: View {
                         .textContentType(mode == .signup ? .newPassword : .password).fieldStyle()
                 }
                 if mode == .login {
-                    Link(L("Mot de passe oublié ?", "Forgot password?"),
-                         destination: API.origin.appendingPathComponent("reset-password").appending(queryItems: [URLQueryItem(name: "lang", value: store.state.ui.rawValue)]))
+                    Button(L("Mot de passe oublié ?", "Forgot password?")) {
+                        resetComplete = false
+                        recovering = true
+                    }.disabled(busy)
+                    if resetComplete {
+                        Text(L("Mot de passe modifié. Connecte-toi.", "Password updated. Sign in with your new password."))
+                    }
                 }
                 if !error.isEmpty {
                     Text(error).font(.text(15, .bold)).foregroundStyle(Color.coralShade).padding(12).frame(maxWidth: .infinity, alignment: .leading)
@@ -382,7 +488,7 @@ struct AuthView: View {
                     error = ""
                     withAnimation { mode = mode == .signup ? .login : .signup }
                 }
-                .font(.text(15, .heavy)).foregroundStyle(Color.sky).frame(maxWidth: .infinity)
+                .font(.text(15, .heavy)).foregroundStyle(Color.grape).frame(maxWidth: .infinity)
 
                 if mode == .signup {
                     Link(L("En créant un compte, tu acceptes notre politique de confidentialité.", "By creating an account you accept our privacy policy."), destination: API.url("/privacy.html"))
@@ -395,6 +501,14 @@ struct AuthView: View {
         .background(Color.paper)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(busy)
+        .sheet(isPresented: $recovering) {
+            RecoveryForm(email: $email) {
+                password = ""
+                error = ""
+                resetComplete = true
+                recovering = false
+            }
+        }
         .onDisappear { google.cancel() }
     }
 
@@ -440,7 +554,7 @@ extension View {
     func fieldStyle() -> some View {
         font(.text(17)).padding(14)
             .background(RoundedRectangle(cornerRadius: 14).fill(Color.white))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.cocoa.opacity(0.28), lineWidth: 2))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.lineShade, lineWidth: 1.5))
     }
 }
 
@@ -558,12 +672,14 @@ struct OnboardingView: View {
                                     LangBadge(code: l.code, color: Color(hex: l.color))
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(l.name(store.state.ui).capitalized).font(.text(19, .heavy)).foregroundStyle(Color.ink)
-                                        Text(l.region(store.state.ui)).font(.text(14)).foregroundStyle(Color.muted).multilineTextAlignment(.leading)
+                                        Text(l.region(store.state.ui)).font(.text(14)).foregroundStyle(Color.ink2).multilineTextAlignment(.leading)
                                     }
                                     Spacer()
+                                    if lang == l.code { Image(systemName:"checkmark.circle.fill").foregroundStyle(Color(hex:"156849")).accessibilityHidden(true) }
                                 }
-                                .padding(16).card(selected: lang == l.code)
+                                .padding(16).gameTile(lang == l.code ? .mint : .ivory)
                             }
+                            .accessibilityAddTraits(lang == l.code ? .isSelected : [])
                             .buttonStyle(.plain)
                         }
                     } else {
@@ -571,13 +687,15 @@ struct OnboardingView: View {
                             Button { Sfx.play(.tile, Game.goals.firstIndex(of: g) ?? 0); goal = g } label: {
                                 HStack {
                                     Art(name: "bolt", size: 28)
-                                    Text("\(g) XP").font(.text(19, .heavy)).foregroundStyle(Color.ink)
+                                    Text("\(g) XP").font(.display(20)).foregroundStyle(Color.ink)
                                     Spacer()
                                     Text([L("Tranquille", "Easy"), L("Régulier", "Regular"), L("Sérieux", "Serious"), L("Intense", "Intense")][Game.goals.firstIndex(of: g) ?? 0])
-                                        .font(.text(15)).foregroundStyle(Color.muted)
+                                        .font(.text(15)).foregroundStyle(Color.ink2)
+                                    if goal == g { Image(systemName:"checkmark.circle.fill").foregroundStyle(Color(hex:"156849")).accessibilityHidden(true) }
                                 }
-                                .padding(16).card(selected: goal == g)
+                                .padding(16).gameTile(goal == g ? .mint : .ivory)
                             }
+                            .accessibilityAddTraits(goal == g ? .isSelected : [])
                             .buttonStyle(.plain)
                         }
                     }
@@ -594,6 +712,73 @@ struct OnboardingView: View {
         .onAppear {
             lang = store.catalog.curriculum[store.state.lang] != nil ? store.state.lang : store.catalog.languages.first?.code ?? ""
             goal = store.state.goal
+        }
+    }
+}
+
+private struct RecoveryForm: View {
+    @Binding var email: String
+    let completed: () -> Void
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var sent = false
+    @State private var busy = false
+    @State private var code = ""
+    @State private var password = ""
+    @State private var confirmation = ""
+    @State private var error = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(L("Réinitialiser le mot de passe", "Reset your password")).font(.display(26))
+                if sent {
+                    Text(L("Si un compte utilise cette adresse, un code a été envoyé à", "If this address has a password account, we sent a code to") + " " + email)
+                    TextField(L("Code reçu par e-mail", "Code from your email"), text: $code)
+                        .textContentType(.oneTimeCode).textInputAutocapitalization(.never).autocorrectionDisabled().fieldStyle()
+                    SecureField(L("Nouveau mot de passe (8 caractères minimum)", "New password (at least 8 characters)"), text: $password)
+                        .textContentType(.newPassword).fieldStyle()
+                    SecureField(L("Confirmer le mot de passe", "Confirm password"), text: $confirmation)
+                        .textContentType(.newPassword).fieldStyle()
+                    if !confirmation.isEmpty && password != confirmation { Text(L("Les mots de passe diffèrent.", "Passwords don’t match.")) }
+                } else {
+                    TextField("Email", text: $email).textContentType(.emailAddress).keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().fieldStyle()
+                }
+                if !error.isEmpty { Text(error).foregroundStyle(Color.coralShade) }
+                Button(busy ? "…" : sent ? L("Enregistrer", "Save new password") : L("Envoyer le code", "Send reset code")) {
+                    Task { await submit() }
+                }.buttonStyle(.chunky(.green))
+                    .disabled(sent ? code.trimmingCharacters(in: .whitespacesAndNewlines).count != 16 || !(8...256).contains(password.utf16.count) || password != confirmation : !email.contains("@"))
+                if sent {
+                    Button(L("Demander un nouveau code", "Request another code")) {
+                        sent = false; code = ""; error = ""
+                    }
+                }
+                Button(L("Retour à la connexion", "Back to sign in")) { dismiss() }
+            }.padding(24).disabled(busy)
+        }.background(Color.paper).presentationDragIndicator(.visible).interactiveDismissDisabled(busy)
+    }
+
+    @MainActor private func submit() async {
+        guard !busy else { return }
+        busy = true; error = ""
+        defer { busy = false }
+        do {
+            if sent {
+                try await API.resetPassword(email: email, code: code, password: password)
+                completed()
+            } else {
+                try await API.requestReset(email: email, language: store.state.ui.rawValue)
+                sent = true
+            }
+        } catch let problem as APIError {
+            if problem.offline { error = L("Vérifie ta connexion et réessaie.", "Check your connection and try again.") }
+            else if problem.status == 429 { error = L("Réessaie dans 15 minutes.", "Try again in 15 minutes.") }
+            else if problem.status == 400 && sent { error = L("Code invalide ou expiré. Demande un nouveau code.", "Invalid or expired code. Request a new code.") }
+            else { error = problem.localizedDescription }
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }

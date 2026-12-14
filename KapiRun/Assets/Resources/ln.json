@@ -1,0 +1,122 @@
+{
+  "code": "ln",
+  "words": [
+    {
+      "answer": "Mbote",
+      "en": "Hello",
+      "fr": "Bonjour",
+      "phrase": false
+    },
+    {
+      "answer": "Sango nini?",
+      "en": "What's new?",
+      "fr": "Quoi de neuf ?",
+      "phrase": false
+    },
+    {
+      "answer": "Ozali malamu?",
+      "en": "Are you well?",
+      "fr": "Tu vas bien ?",
+      "phrase": false
+    },
+    {
+      "answer": "Nazali malamu",
+      "en": "I'm fine",
+      "fr": "Je vais bien",
+      "phrase": false
+    },
+    {
+      "answer": "Matondo",
+      "en": "Thank you",
+      "fr": "Merci",
+      "phrase": false
+    },
+    {
+      "answer": "Kende malamu",
+      "en": "Goodbye (to the one leaving)",
+      "fr": "Au revoir (à celui qui part)",
+      "phrase": false
+    },
+    {
+      "answer": "Tikala malamu",
+      "en": "Goodbye (to the one staying)",
+      "fr": "Au revoir (à celui qui reste)",
+      "phrase": false
+    },
+    {
+      "answer": "Nkombo na yo nani?",
+      "en": "What's your name?",
+      "fr": "Comment tu t'appelles ?",
+      "phrase": false
+    },
+    {
+      "answer": "Nazali malamu",
+      "en": "I'm fine",
+      "fr": "Je vais bien",
+      "phrase": true
+    },
+    {
+      "answer": "Nkombo na yo nani?",
+      "en": "What's your name?",
+      "fr": "Comment tu t'appelles ?",
+      "phrase": true
+    },
+    {
+      "answer": "Matondo nazali malamu",
+      "en": "Thank you, I'm fine",
+      "fr": "Merci, je vais bien",
+      "phrase": true
+    },
+    {
+      "answer": "moko",
+      "fr": "1",
+      "en": "1"
+    },
+    {
+      "answer": "mibale",
+      "fr": "2",
+      "en": "2"
+    },
+    {
+      "answer": "misato",
+      "fr": "3",
+      "en": "3"
+    },
+    {
+      "answer": "minei",
+      "fr": "4",
+      "en": "4"
+    },
+    {
+      "answer": "mitano",
+      "fr": "5",
+      "en": "5"
+    },
+    {
+      "answer": "motoba",
+      "fr": "6",
+      "en": "6"
+    },
+    {
+      "answer": "nsambo",
+      "fr": "7",
+      "en": "7"
+    },
+    {
+      "answer": "mwambe",
+      "fr": "8",
+      "en": "8"
+    },
+    {
+      "answer": "libwa",
+      "fr": "9",
+      "en": "9"
+    },
+    {
+      "answer": "zomi",
+      "fr": "10",
+      "en": "10"
+    }
+  ],
+  "language": "Lingala"
+}

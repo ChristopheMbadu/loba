@@ -20,7 +20,7 @@ struct PuzzleHub: View {
         VStack(spacing: 0) {
             HStack {
                 Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.system(size: 17, weight: .heavy)).foregroundStyle(Color.ink).frame(width: 42, height: 42)
+                    Image(systemName: "xmark").font(.system(size: 17, weight: .heavy)).foregroundStyle(Color.ink).frame(width: 44, height: 44)
                         .background(RoundedRectangle(cornerRadius: 13).fill(Color.surface))
                 }
                 Spacer()
@@ -33,17 +33,8 @@ struct PuzzleHub: View {
             .padding(.horizontal, 16).padding(.vertical, 8)
             ScrollView {
                 VStack(spacing: 14) {
-                    HStack(alignment: .center, spacing: 6) {
-                        FriendView(clip: .pangolinThinking, size: 108, pause: 0.6)
-                        Bubble {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(L("Mots mêlés", "Word hunt")).font(.display(26)).foregroundStyle(Color.ink)
-                                Text(L("Trouve les mots cachés. Chacun te révèle son sens et une phrase.", "Find the hidden words. Each one reveals its meaning and a sentence."))
-                                    .font(.text(15)).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-                    KubaBand(height: 10).clipShape(Capsule())
+                    GameIntro(art:"hunt",title:L("Mots mêlés","Word hunt"),
+                        detail:L("Trouve chaque mot pour découvrir son sens et une phrase.","Find a word to reveal its meaning and a sentence."),tone:.mint)
                     ForEach(Array(units.enumerated()), id: \.element.id) { i, unit in
                         let locked = i > open, stars = scores[unit.id] ?? 0
                         Button { playing = unit } label: {
@@ -52,14 +43,14 @@ struct PuzzleHub: View {
                                     .background(RoundedRectangle(cornerRadius: 18).fill(locked ? Color.surface : wordColors[i % wordColors.count].opacity(0.16)))
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(L("Grille \(i + 1)", "Puzzle \(i + 1)")).font(.text(12, .heavy)).textCase(.uppercase).tracking(1.2).foregroundStyle(Color.muted)
-                                    Text(unit.name(ui)).font(.text(18, .heavy)).foregroundStyle(locked ? Color.muted : .ink).multilineTextAlignment(.leading)
+                                    Text(unit.name(ui)).font(.display(19)).foregroundStyle(locked ? Color.muted : .ink).multilineTextAlignment(.leading)
                                 }
                                 Spacer(minLength: 0)
                                 if !locked {
                                     HStack(spacing: 2) { ForEach(0..<3, id: \.self) { n in Art(name: "star", size: 22).saturation(n < stars ? 1 : 0).opacity(n < stars ? 1 : 0.28) } }
                                 }
                             }
-                            .padding(14).card(selected: i == open, tint: .sun)
+                            .padding(14).gameTile(i == open ? .gold : .ivory)
                         }
                         .buttonStyle(.plain).disabled(locked)
                     }
@@ -189,7 +180,7 @@ struct PuzzleGame: View {
         return VStack(spacing: 12) {
             HStack(spacing: 12) {
                 Button { leave(nil) } label: {
-                    Image(systemName: "xmark").font(.system(size: 17, weight: .heavy)).foregroundStyle(Color.ink).frame(width: 42, height: 42)
+                    Image(systemName: "xmark").font(.system(size: 17, weight: .heavy)).foregroundStyle(Color.ink).frame(width: 44, height: 44)
                         .background(RoundedRectangle(cornerRadius: 13).fill(Color.surface))
                 }
                 VStack(alignment: .leading, spacing: 5) {
@@ -373,7 +364,7 @@ struct PuzzleGame: View {
         PlayCheckpoint.remove(checkpointKey)
         let stars = Puzzle.stars(hints: hinted.count)
         PuzzleScores.record(unit.id, stars: stars)
-        reward = store.complete(Rules.SessionResult(kind: .practice, unitId: nil, lessonIndex: nil, mistakes: hinted.count, bestCombo: puzzle.entries.count - hinted.count))
+        reward = store.complete(Rules.SessionResult(kind: .practice, unitId: nil, lessonIndex: nil, mistakes: hinted.count, bestCombo: puzzle.entries.count - hinted.count), activity:"puzzle")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
             Sfx.play(.complete)
             withAnimation(.easeInOut(duration: 0.35)) { finished = true }

@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Kapi listens for up to 8 seconds per reply during a call. On-device practice stays on your iPhone. In online calls, replies are sent to CongoLingo for transcription.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>CongoLingo uses device motion to recognize your flips during Guess the Word.</string>
 	<key>UILaunchScreen</key>

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Mboka na biso ("our country"): the map of the DRC as a puzzle, a quiz, an atlas and a little book.
 struct MapGameView: View {
-    enum Screen: Equatable { case hub, puzzle(String), quiz([String]), atlas, book }
+    enum Screen: Equatable { case hub, passport, puzzle(String, first:String? = nil), quiz([String]), atlas, book }
     @Environment(\.dismiss) private var dismiss
     @State private var screen: Screen = .hub
 
@@ -14,17 +14,18 @@ struct MapGameView: View {
                         .frame(width: 42, height: 42).background(RoundedRectangle(cornerRadius: 13).fill(Color.surface))
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Mboka na biso").font(.display(20)).foregroundStyle(Color.ink)
-                    Text(L("La carte du Congo", "The map of Congo")).font(.text(13, .bold)).foregroundStyle(Color.muted)
+                    Text("Mboka na biso").font(.display(20)).lineLimit(1).minimumScaleFactor(0.69).foregroundStyle(Color.ink)
+                    Text(L("Carte de la RDC", "DR Congo map")).font(.text(13, .bold)).foregroundStyle(Color.ink2)
                 }
-                Spacer()
+                Spacer(minLength:0)
                 UiSwitch()
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
 
             switch screen {
             case .hub: MapHub(go: go)
-            case .puzzle(let level): MapPuzzle(level: level, go: go).id(level)
+            case .passport: MapPassport(go:go)
+            case .puzzle(let level,let first): MapPuzzle(level:level,first:first,go:go).id(level)
             case .quiz(let ids): MapQuiz(ids: ids, go: go).id(ids)
             case .atlas: MapAtlas()
             case .book: MapBook()
@@ -33,7 +34,7 @@ struct MapGameView: View {
         .readable(Tablet.shared.wide ? 1240 : 720)
         .background(RaffiaGround())
         .onAppear {
-            Satellite.shared.load()
+            Sfx.prepareMap()
             #if DEBUG
             if let level = UserDefaults.standard.string(forKey: "maplevel") { screen = ["atlas": .atlas, "book": .book, "quiz": .quiz(Array(DRC.shared.ids.shuffled().prefix(8)))][level] ?? .puzzle(level) }
             #endif
@@ -54,6 +55,7 @@ enum MapTone { case placed, slot, quiet, hint, right, wrong, open }
 struct MapCanvas: View {
     var window: CGRect = DRC.shared.whole
     var outlines = true
+    var satellite = false
     var labels: Set<String> = []
     let tone: (String) -> MapTone
     var onTap: ((String?) -> Void)?
@@ -72,32 +74,29 @@ struct MapCanvas: View {
                     map.translateBy(x: -window.minX, y: -window.minY)
                     var country = Path()
                     for id in drc.ids { country.addPath(drc.paths[id]!) }
-                    if let picture = Satellite.shared.image {
+                    if satellite, let picture = Satellite.shared.image {
                         map.draw(Image(uiImage: picture), in: drc.whole)
+                        var outside = Path(drc.whole)
+                        outside.addPath(country)
+                        var veil = map
+                        veil.clip(to: outside, style: FillStyle(eoFill: true))
+                        veil.fill(Path(drc.whole), with: .color(.white.opacity(0.62)))
+                        veil.stroke(country, with: .color(.white), style: StrokeStyle(lineWidth: 7 * window.width / 640, lineJoin: .round))
                     } else {
-                        map.fill(Path(drc.whole), with: .color(Color(hex: "a9c9e2")))
-                        map.fill(country, with: .color(Color(hex: "3f7d4e")))
+                        map.draw(Journey.image("relief"),in:drc.whole)
                     }
-                    // Everything outside the country fades, and the border is drawn only on its outer side.
-                    var outside = Path(drc.whole)
-                    outside.addPath(country)
-                    var veil = map
-                    veil.clip(to: outside, style: FillStyle(eoFill: true))
-                    veil.fill(Path(drc.whole), with: .color(.white.opacity(0.62)))
-                    veil.stroke(country, with: .color(.white), style: StrokeStyle(lineWidth: 7 * window.width / 640, lineJoin: .round))
-
-                    let line = 1.3 * window.width / 640
+                    let line = 2.0 * window.width / 640
                     for id in drc.ids {
                         let path = drc.paths[id]!, color = drc.color(id)
                         switch tone(id) {
-                        case .placed: map.fill(path, with: .color(color.opacity(0.9))); map.stroke(path, with: .color(.white), lineWidth: line)
+                        case .placed: map.fill(path, with: .color(color.opacity(satellite ? 0.60 : 0.91))); map.stroke(path, with: .color(.white), lineWidth: line)
                         case .right: map.fill(path, with: .color(.leaf)); map.stroke(path, with: .color(.white), lineWidth: line)
                         case .wrong: map.fill(path, with: .color(.coral)); map.stroke(path, with: .color(.white), lineWidth: line)
                         case .hint: map.fill(path, with: .color(Color.sun.opacity(0.5 + beat * 0.4))); map.stroke(path, with: .color(.sun), lineWidth: line * 2.4)
-                        case .quiet: map.fill(path, with: .color(.white.opacity(0.55))); map.stroke(path, with: .color(.white.opacity(0.7)), lineWidth: line)
-                        case .open: map.fill(path, with: .color(.white.opacity(0.2))); map.stroke(path, with: .color(.white), lineWidth: line)
+                        case .quiet: map.fill(path, with: .color(Color(hex:"64442f").opacity(0.42))); map.stroke(path, with: .color(.white.opacity(0.7)), lineWidth: line)
+                        case .open: map.stroke(path, with: .color(Color(hex:"875026")), lineWidth: line)
                         case .slot:
-                            if outlines { map.fill(path, with: .color(.white.opacity(0.14))); map.stroke(path, with: .color(.white.opacity(0.85)), lineWidth: line) }
+                            if outlines { map.fill(path, with: .color(.white.opacity(0.14))); map.stroke(path, with: .color(Color(hex:"875026").opacity(0.90)), lineWidth: line) }
                         }
                     }
                     for id in labels {
@@ -172,9 +171,9 @@ private struct FactCard: View {
         let ui = store.state.ui, tint = DRC.shared.color(p.id)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Text(p.emoji).font(.system(size: 32)).frame(width: 56, height: 56).background(RoundedRectangle(cornerRadius: 16).fill(.white))
+                Journey.image(DRC.shared.region(of:p.id).id).resizable().scaledToFit().frame(width:66,height:60).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(p.name).font(.display(24)).foregroundStyle(tint)
+                    Text(p.name).font(.display(23)).foregroundStyle(Color.ink)
                     HStack(spacing: 6) {
                         Text(L("Chef-lieu", "Capital")).font(.text(12, .heavy)).textCase(.uppercase).foregroundStyle(Color.muted)
                         Text(p.capital).font(.text(16, .heavy)).foregroundStyle(Color.ink)
@@ -182,7 +181,7 @@ private struct FactCard: View {
                 }
             }
             Text(p.fact(ui)).font(.text(16, .bold)).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
-            row(L("On y parle", "People speak"), p.language.capitalized)
+            row(L("Une langue locale", "A local language"), p.language.capitalized)
             if full {
                 row(L("Peuples", "Peoples"), p.peoples.joined(separator: ", "))
                 row(L("Superficie", "Area"), "\(p.area.formatted(.number.locale(Locale(identifier: ui.rawValue)))) km²")
@@ -201,91 +200,337 @@ private struct FactCard: View {
     }
 }
 
-// MARK: - Hub
+// MARK: - Mboka na biso
 
-private struct MapHub: View {
-    let go: (MapGameView.Screen) -> Void
-    @Environment(AppStore.self) private var store
-    private let drc = DRC.shared
-
-    var body: some View {
-        let ui = store.state.ui, stars = MapProgress.stars, stamps = MapProgress.stamps
-        let next = drc.regions.first { stars[$0.id] == nil }
-        let expertOpen = stars["hard"] != nil || drc.regions.allSatisfy { stars[$0.id] != nil }
-        if Tablet.shared.wide {
-            MapSplit {
-                MapCanvas(tone: { stamps.contains($0) ? .placed : .slot })
-                MapCredits()
-            } side: {
-                ScrollView { VStack(alignment: .leading, spacing: 14) { rest(ui, stars, stamps, next, expertOpen) }.padding(.bottom, 20) }
-            }
-        } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    MapCanvas(tone: { stamps.contains($0) ? .placed : .slot })
-                    rest(ui, stars, stamps, next, expertOpen)
-                    MapCredits()
-                }
-                .padding(.horizontal, 16).padding(.bottom, 20)
-            }
+/// Coordinates on the 640 × 540 board. Keep the illustrated stops separate from
+/// the north-up province shapes used to judge puzzle answers.
+private enum Journey {
+    static let marks: [String: CGPoint] = [
+        "ouest": .init(x: 202,y: 296), "equateur": .init(x: 281,y: 157),
+        "nord-est": .init(x: 411,y: 111), "est": .init(x: 471,y: 239),
+        "centre": .init(x: 317,y: 318), "sud-est": .init(x: 412,y: 440)
+    ]
+    static let models:[String:CGPoint] = [
+        "ouest": .init(x:148,y:217), "equateur": .init(x:242,y:104),
+        "nord-est": .init(x:476,y:73), "est": .init(x:523,y:209),
+        "centre": .init(x:341,y:256), "sud-est": .init(x:456,y:385)
+    ]
+    static let pictures = NSCache<NSString,UIImage>()
+    static func image(_ name: String) -> Image {
+        let key = name as NSString
+        if let value = pictures.object(forKey: key) { return Image(uiImage:value) }
+        let file = name == "wires-kapi" ? name : "mboka_" + name.replacingOccurrences(of:"-",with:"_")
+        guard let url = Bundle.main.url(forResource:file,withExtension:"png"),
+              let value = UIImage(contentsOfFile:url.path) else { return GameArt.image("map") }
+        pictures.setObject(value,forKey:key)
+        return Image(uiImage:value)
+    }
+    static func caption(_ id: String) -> String {
+        switch id {
+        case "ouest": L("De Kinshasa à l’Atlantique","Kinshasa to the Atlantic")
+        case "equateur": L("En pirogue sur le fleuve","By canoe on the Congo")
+        case "nord-est": L("Les okapis de l’Ituri","Okapis of Ituri")
+        case "est": L("Les volcans du Kivu","Volcanoes of Kivu")
+        case "centre": L("Les tissus du Kasaï","Raffia art of Kasaï")
+        case "sud-est": L("Les chutes de la Lofoï","Lofoi Falls")
+        default: L("Carte du Congo","Congo map")
         }
     }
+}
 
-    @ViewBuilder private func rest(_ ui: UiLang, _ stars: [String: Int], _ stamps: [String], _ next: MapRegion?, _ expertOpen: Bool) -> some View {
-                HStack(spacing: 4) {
-                    FriendView(clip: .bonoboWelcome, size: 96, pause: 1.2)
-                    Bubble { Text(L("Remets chaque province à sa place et découvre notre pays.", "Put every province back in its place and discover our country.")).font(.text(15, .bold)).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true) }
+/// A narrow moving layer below the land. The waves, hull and taps all use board units.
+private struct RiverTraffic: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        TimelineView(ambient(paused:still)) { timeline in
+            let t = still ? 0 : timeline.date.timeIntervalSinceReferenceDate
+            Canvas { context,size in
+                context.scaleBy(x:size.width/640,y:size.height/540)
+                let x=245 + 48*sin(t*0.44)
+                let y=489 + 2.4*sin(t*2.6)
+                for i in 0..<4 {
+                    let phase = t*3 + Double(i)*1.57
+                    let w = 94 + 18*cos(phase)
+                    let frame=CGRect(x:x-w*0.5-8,y:y+14+Double(i)*4,width:w,height:2.6)
+                    context.fill(Path(ellipseIn:frame),with:.color(.white.opacity(0.38+0.25*sin(phase))))
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("\(stamps.count)").font(.display(34)).foregroundStyle(Color.sunShade)
-                        Text("/ \(drc.ids.count)").font(.display(18)).foregroundStyle(Color.sunShade)
-                        Text(L("provinces découvertes", "provinces discovered")).font(.text(15, .heavy)).foregroundStyle(Color(hex: "6b4d00"))
-                    }
-                    Meter(value: Double(stamps.count) / Double(drc.ids.count), color: .sun, height: 12)
+                var boat=context
+                boat.translateBy(x:x,y:y)
+                boat.rotate(by:.radians(0.041*sin(t*2.6+0.9)))
+                boat.draw(Journey.image("ferry"),in:CGRect(x:-50,y:-36,width:100,height:59.375))
+                for (i,p) in [CGPoint(x:154,y:440),.init(x:330,y:489),.init(x:110,y:109),.init(x:613,y:318),.init(x:392,y:32)].enumerated() {
+                    let r=1.4+6.2*pow(max(0,cos(t*2.3+Double(i)*2.5)),3)
+                    var star=Path()
+                    star.move(to:CGPoint(x:p.x-r,y:p.y))
+                    star.addLine(to:CGPoint(x:p.x+r,y:p.y))
+                    star.move(to:CGPoint(x:p.x,y:p.y-r*1.4))
+                    star.addLine(to:CGPoint(x:p.x,y:p.y+r*1.4))
+                    context.stroke(star,with:.color(.white.opacity(0.78)),style:StrokeStyle(lineWidth:2.6,lineCap:.round))
                 }
-                .padding(16).background(RoundedRectangle(cornerRadius: 18).fill(Color.sunTint))
-                if let next {
-                    Button("\(L("Jouer", "Play")) · \(next.name(ui))") { go(.puzzle(next.id)) }.buttonStyle(.chunky(.green))
-                }
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
 
-                Text(L("Les régions", "The regions")).font(.display(22)).foregroundStyle(Color.ink).padding(.top, 8)
-                ForEach(Array(drc.regions.enumerated()), id: \.element.id) { i, region in
-                    card(tint: region.tint, selected: region.id == next?.id, eyebrow: "\(i + 1) · \(region.provinces.count) provinces", title: region.name(ui), stars: stars[region.id] ?? 0, action: { go(.puzzle(region.id)) }) {
-                        ZStack {
-                            ForEach(Array(region.provinces.prefix(3).enumerated()), id: \.element) { n, id in
-                                PieceShape(id: id).frame(width: 30, height: 30).offset(x: [-12, 13, -2][n], y: [-12, -2, 15][n])
-                            }
+private struct JourneyBoard: View {
+    let regions: [MapRegion]
+    let ui: UiLang
+    let selected: Int
+    let stars: [String:Int]
+    let select: (Int) -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var glow = false
+    var body: some View {
+        Journey.image("board").resizable().interpolation(.high)
+            .aspectRatio(640.0/540,contentMode:.fit).accessibilityHidden(true)
+            .overlay(alignment: .bottomLeading) {
+                GeometryReader { geo in
+                    let size = geo.size
+                    Color.clear.contentShape(Rectangle()).onTapGesture { pt in
+                        let x=pt.x*640/size.width, y=pt.y*540/size.height
+                        if let id=Journey.models.first(where: { hypot(x-$0.value.x,y-$0.value.y)<47 })?.key,
+                           let index=regions.firstIndex(where: { $0.id==id }) {
+                            select(index)
+                            return
+                        }
+                        guard let id=DRC.shared.province(at:CGPoint(x:x,y:(y-12)/0.76)),
+                              let index=regions.firstIndex(where: { $0.provinces.contains(id) }) else { return }
+                        select(index)
+                    }.accessibilityHidden(true)
+                    RiverTraffic()
+                    Journey.image("wires-kapi").resizable().scaledToFit()
+                        .frame(width:size.width*0.24).position(x:size.width*0.133,y:size.height*0.935)
+                        .accessibilityHidden(true).allowsHitTesting(false)
+                    ForEach(Array(regions.enumerated()),id: \.element.id) { i,region in
+                        if let pt = Journey.marks[region.id] {
+                            let active = i == selected
+                            let done = stars[region.id] != nil
+                            Button { select(i) } label: {
+                                ZStack {
+                                    if active {
+                                        Circle().stroke(.white.opacity(still ? 0.75 : glow ? 0.14 : 0.8),lineWidth:2)
+                                            .scaleEffect(still ? 1 : glow ? 1.18 : 0.86)
+                                    }
+                                    Circle().fill(Color.nightEdge.opacity(0.8)).frame(width:active ? 38:30).offset(y:3)
+                                    Circle().fill(active ? Color.mango : done ? Color.leafShade : Color.dusk)
+                                        .overlay(Circle().strokeBorder(.white,lineWidth:2.5))
+                                        .frame(width:active ? 38:30)
+                                    if done {
+                                        Image(systemName:"checkmark").font(.system(size:15,weight:.black))
+                                    } else {
+                                        Text("\(i+1)").font(.display(active ? 22:17))
+                                    }
+                                }.foregroundStyle(active ? Color.nightEdge : .white)
+                                .frame(width:46,height:46).contentShape(Circle())
+                            }.buttonStyle(PracticePress())
+                                .accessibilityLabel(region.name(ui))
+                                .accessibilityValue("\(stars[region.id] ?? 0) / 3 " + L("étoiles","stars"))
+                                .accessibilityAddTraits(active ? .isSelected : [])
+                                .position(x:size.width*pt.x/640,y:size.height*pt.y/540)
                         }
                     }
                 }
+            }
+            .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
+            .onAppear {
+                if !still { withAnimation(.easeInOut(duration:1.35).repeatForever(autoreverses:true)) { glow = true } }
+            }
+    }
+}
 
-                Text(L("Pour les experts", "For experts")).font(.display(22)).foregroundStyle(Color.ink).padding(.top, 8)
-                card(tint: .coral, eyebrow: "26 provinces", title: L("Mode difficile", "Hard mode"), text: stars["hard"] == nil ? L("Tout le pays d’un coup : pas de régions, pas d’indices.", "The whole country at once: no regions, no hints.") : nil, stars: stars["hard"], action: { go(.puzzle("hard")) }) { Text("🔥").font(.system(size: 32)) }
-                card(tint: .sun, eyebrow: "26 provinces", title: L("Le grand défi", "The big challenge"), text: expertOpen ? (stars["all"] == nil ? L("Les 26 provinces, sans les contours.", "All 26 provinces, without the outlines.") : nil) : L("Termine le mode difficile ou les 6 régions pour l’ouvrir.", "Finish hard mode or the 6 regions to open it."), stars: expertOpen ? stars["all"] : nil, action: { go(.puzzle("all")) }) { Text(expertOpen ? "🏆" : "🔒").font(.system(size: 32)) }
-                    .disabled(!expertOpen).opacity(expertOpen ? 1 : 0.6)
+private struct MapHub: View {
+    @State private var heritage = false
+    let go: (MapGameView.Screen) -> Void
+    @Environment(AppStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var selection: Int?
+    private let drc = DRC.shared
 
-                Text(L("Encore plus", "Even more")).font(.display(22)).foregroundStyle(Color.ink).padding(.top, 8)
-                card(tint: .plum, title: L("Quiz éclair", "Quick quiz"), text: L("Où est-ce ? Quel est le chef-lieu ?", "Where is it? What is its capital?"), action: { go(.quiz(Array((stamps.count >= 4 ? stamps : drc.ids).shuffled().prefix(8)))) }) { Text("⚡").font(.system(size: 32)) }
-                card(tint: .leaf, title: "Atlas", text: L("Touche une province pour tout savoir.", "Tap a province to learn all about it."), action: { go(.atlas) }) { Text("🧭").font(.system(size: 32)) }
-                card(tint: .sunShade, title: L("Histoire et cultures", "History and cultures"), text: L("Un magazine à explorer.", "A magazine to explore."), action: { go(.book) }) { Text("📜").font(.system(size: 32)) }
+    var body: some View {
+        let ui = store.state.ui, stars = MapProgress.stars
+        let stamps = drc.ids.filter(Set(MapProgress.stamps).contains)
+        let i = selection ?? drc.regions.firstIndex { stars[$0.id] == nil } ?? 0
+        let region = drc.regions[i]
+        let board = JourneyBoard(regions:drc.regions,ui:ui,selected:i,stars:stars,select:choose)
+        let controls = VStack(spacing:14) {
+            ticket(region,i,ui,stars)
+            Button { go(.passport) } label: {
+                HStack(spacing:10) {
+                    Image(systemName:"book.closed.fill").font(.system(size:24,weight:.bold)).foregroundStyle(Color.grape)
+                    VStack(spacing:6) {
+                        HStack {
+                            Text(L("Mon passeport","My passport")).font(.display(19))
+                            Spacer(minLength:2)
+                            Text("\(stamps.count) / \(drc.ids.count)").font(.text(15,.heavy))
+                        }
+                        Meter(value:Double(stamps.count)/Double(drc.ids.count),color:.leaf,height:8)
+                    }
+                    Image(systemName:"chevron.right").font(.system(size:15,weight:.heavy))
+                }.foregroundStyle(Color.ink).padding(14).gameTile(.ivory)
+            }.buttonStyle(PracticePress())
+            HStack(spacing:9) {
+                option(L("Quiz","Quiz"),"hunt",.gold) {
+                    go(.quiz(Array((stamps.count >= 4 ? stamps : drc.ids).shuffled().prefix(8))))
+                }
+                option("Atlas","map",.mint) { go(.atlas) }
+                option(L("Cultures","Culture"),"books",.lilac) { go(.book) }
+            }
+            option(L("Histoire et cultures", "History & culture"),"books",.peach) { heritage = true }
+                .fullScreenCover(isPresented: $heritage) { WordWires(heritage: true) }
+            challenges(stars)
+            Text("© OpenStreetMap").font(.text(11)).foregroundStyle(Color.ink2)
+        }.padding(.bottom,22)
+        if Tablet.shared.wide {
+            MapSplit(window:CGRect(x:0,y:0,width:640,height:540)) { board } side: { ScrollView { controls } }
+        } else {
+            ScrollView {
+                VStack(spacing:12) { board; controls }.padding(.horizontal,15)
+            }
+        }
     }
 
-    private func card(tint: Color, selected: Bool = false, eyebrow: String? = nil, title: String, text: String? = nil, stars: Int? = nil, action: @escaping () -> Void, @ViewBuilder art: () -> some View) -> some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                art().frame(width: 66, height: 66).background(RoundedRectangle(cornerRadius: 18).fill(tint.opacity(0.16)))
-                VStack(alignment: .leading, spacing: 3) {
-                    if let eyebrow { Text(eyebrow).font(.text(12, .heavy)).textCase(.uppercase).tracking(1).foregroundStyle(Color.muted) }
-                    Text(title).font(.display(19)).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
-                    if let text { Text(text).font(.text(14)).foregroundStyle(Color.ink2).multilineTextAlignment(.leading) }
-                    if let stars { MapStars(n: stars) }
+    private func choose(_ index: Int) {
+        let i = (index+drc.regions.count)%drc.regions.count
+        withAnimation(still ? nil : .spring(duration:0.32,bounce:0.21)) { selection=i }
+        Sfx.play(.mboka,i); Haptic.tap()
+    }
+
+    private func ticket(_ region: MapRegion,_ i: Int,_ ui: UiLang,_ stars: [String:Int]) -> some View {
+        VStack(spacing:0) {
+            HStack(spacing:3) {
+                turn(-1,i)
+                VStack(spacing:2) {
+                    HStack(spacing:6) {
+                        Text("\(i+1) / \(drc.regions.count)  ·  \(region.provinces.count) provinces").font(.text(13,.heavy))
+                            .foregroundStyle(Color.mango)
+                        if let n=stars[region.id] { MapStars(n:n,size:14) }
+                    }
+                    Text(region.name(ui)).font(.display(27)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.75)
+                    Text(Journey.caption(region.id)).font(.text(15,.bold)).foregroundStyle(Color.creamInk)
+                        .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+                }.frame(maxWidth:.infinity).id(i).transition(.opacity)
+                turn(1,i)
+            }.padding(.horizontal,10).padding(.vertical,12)
+                .contentShape(Rectangle())
+                .simultaneousGesture(DragGesture(minimumDistance:28).onEnded { g in
+                    let t=g.translation
+                    if abs(t.width)>abs(t.height)*1.5 { choose(i+(t.width < 0 ? 1 : -1)) }
+                })
+            Button { go(.puzzle(region.id)) } label: {
+                HStack(spacing:9) {
+                    Image(systemName:"play.fill").font(.system(size:15,weight:.black))
+                    Text(stars[region.id] == nil ? L("Jouer","Play") : L("Rejouer","Play again"))
                 }
-                Spacer(minLength: 0)
-            }
-            .padding(12).card(selected: selected, tint: tint)
+                .frame(maxWidth:.infinity)
+            }.buttonStyle(.chunky(.green,small:true)).padding(.horizontal,15).padding(.bottom,14)
+            KubaBand(color:.mango,background:.grape,height:10)
         }
-        .buttonStyle(.plain)
+        .background(Color.dusk).clipShape(RoundedRectangle(cornerRadius:23,style:.continuous))
+        .background(RoundedRectangle(cornerRadius:23,style:.continuous).fill(Color.nightEdge).offset(y:4))
+        .padding(.bottom,4)
+    }
+
+    private func turn(_ d:Int,_ i:Int) -> some View {
+        Button { choose(i+d) } label: {
+            Image(systemName:d<0 ? "chevron.left":"chevron.right").font(.system(size:16,weight:.black))
+                .foregroundStyle(.white).frame(width:44,height:44).background(Color.grape,in:Circle())
+        }.buttonStyle(PracticePress()).accessibilityLabel(d<0 ? L("Région précédente","Previous region") : L("Région suivante","Next region"))
+    }
+
+    private func option(_ title:String,_ art:String,_ tone:TileTone,action:@escaping ()->Void) -> some View {
+        Button(action:action) {
+            VStack(spacing:2) {
+                GameArt(art).frame(maxWidth:84)
+                Text(title).font(.display(16)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.8)
+            }.padding(.vertical,9).frame(maxWidth:.infinity).gameTile(tone,radius:18)
+        }.buttonStyle(PracticePress())
+    }
+
+    private func challenges(_ stars:[String:Int]) -> some View {
+        let open = stars["hard"] != nil || drc.regions.allSatisfy { stars[$0.id] != nil }
+        return VStack(alignment:.leading,spacing:10) {
+            Text(L("Défis nationaux","National challenges")).font(.display(21)).foregroundStyle(Color.ink)
+            challenge(false,true,stars)
+            challenge(true,open,stars)
+        }
+    }
+
+    private func challenge(_ expert: Bool,_ open:Bool,_ stars:[String:Int]) -> some View {
+        let key = expert ? "all" : "hard"
+        return Button { go(.puzzle(key)) } label: {
+            HStack(spacing:10) {
+                if open { Art(name:expert ? "trophy":"flame",size:34) }
+                else { Image(systemName:"lock.fill").frame(width:34) }
+                VStack(alignment:.leading,spacing:2) {
+                    Text(expert ? L("Le grand défi","The big challenge") : L("Mode difficile","Hard mode")).font(.display(19))
+                    Text(!open ? L("Termine les 6 régions ou le mode difficile.","Finish all 6 regions or hard mode.") :
+                         expert ? L("26 provinces sans contours.","26 provinces without outlines.") : L("26 provinces sans indices écrits.","26 provinces without written hints."))
+                         .font(.text(14,.bold)).foregroundStyle(Color.ink2)
+                }
+                Spacer(minLength:0)
+                if let n=stars[key] { MapStars(n:n,size:16) }
+            }.multilineTextAlignment(.leading).foregroundStyle(Color.ink).padding(14).gameTile(.ivory)
+        }.buttonStyle(PracticePress()).disabled(!open)
+    }
+}
+
+private struct MapPassport: View {
+    let go:(MapGameView.Screen)->Void
+    @Environment(AppStore.self) private var store
+    @State private var inspected: Province?
+    private let drc = DRC.shared
+    var body: some View {
+        let collected=Set(MapProgress.stamps).intersection(drc.ids)
+        ScrollView {
+            VStack(alignment:.leading,spacing:16) {
+                GameHeading(L("Passeport","Passport"),"\(collected.count) / \(drc.ids.count)")
+                Text(L("Touche un timbre pour le revoir ou une case vide pour la compléter.",
+                       "Tap a stamp to revisit it, or choose a missing one to play for it."))
+                    .font(.text(15,.bold)).foregroundStyle(Color.ink2)
+                ForEach(drc.regions) { r in
+                    VStack(alignment:.leading,spacing:10) {
+                        HStack(spacing:10) {
+                            Journey.image(r.id).resizable().scaledToFit().frame(width:64,height:58)
+                            VStack(alignment:.leading,spacing:1) {
+                                Text(r.name(store.state.ui)).font(.display(21))
+                                Text(Journey.caption(r.id)).font(.text(14,.bold)).foregroundStyle(Color.ink2)
+                            }.fixedSize(horizontal:false,vertical:true)
+                            Spacer(minLength:0)
+                            Text("\(collected.intersection(r.provinces).count)/\(r.provinces.count)").font(.text(14,.heavy))
+                        }
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:94),spacing:8)],spacing:10) {
+                            ForEach(r.provinces,id:\.self) { id in
+                                let p=drc.province(id), earned=collected.contains(id)
+                                Button {
+                                    if earned {
+                                        Sfx.play(.page); Haptic.tap(); inspected=p
+                                    } else { go(.puzzle(r.id,first:id)) }
+                                } label: {
+                                    VStack(spacing:5) {
+                                        PieceShape(id:id).frame(width:50,height:40)
+                                            .saturation(earned ? 1:0).opacity(earned ? 1:0.36)
+                                        Text(p.name).font(.text(14,.heavy)).lineLimit(2).minimumScaleFactor(0.72).padding(.horizontal,4)
+                                            .multilineTextAlignment(.center).frame(minHeight:32)
+                                    }.frame(maxWidth:.infinity).padding(.vertical,9)
+                                        .background(earned ? r.tint.opacity(0.14) : Color.paper,in:RoundedRectangle(cornerRadius:13))
+                                        .overlay(RoundedRectangle(cornerRadius:13).strokeBorder(earned ? r.tint:Color.lineShade,style:StrokeStyle(lineWidth:1.5,dash:earned ? []:[4,3])))
+                                        .overlay(alignment:.topTrailing) {
+                                            if earned { Image(systemName:"checkmark.circle.fill").foregroundStyle(Color.leafShade).padding(4) }
+                                        }
+                                }.accessibilityHint(earned ? L("Relire","Read again") : L("Jouer","Play"))
+                            }
+                        }
+                    }.padding(12).gameTile(.ivory)
+                }
+            }.padding(.horizontal,16).padding(.bottom,22).buttonStyle(PracticePress()).foregroundStyle(Color.ink)
+        }.sheet(item:$inspected) { p in
+            ScrollView {
+                VStack(spacing:16) {
+                    FactCard(p:p,full:true)
+                    Button(L("Fermer","Close")) { inspected=nil }.buttonStyle(.chunky())
+                }.padding(20)
+            }.background(Color.paper)
+        }
     }
 }
 
@@ -305,6 +550,7 @@ private struct MapFrameKey: PreferenceKey {
 
 private struct MapPuzzle: View {
     let level: String
+    let first: String?
     let go: (MapGameView.Screen) -> Void
     @Environment(AppStore.self) private var store
     @State private var queue: [String] = []
@@ -315,6 +561,7 @@ private struct MapPuzzle: View {
     @State private var wrong: String?
     @State private var finger: CGPoint?
     @State private var mapFrame = CGRect.zero
+    @State private var newStamp = false
     @State private var xp: Int?
     private let drc = DRC.shared
 
@@ -328,12 +575,18 @@ private struct MapPuzzle: View {
     private let lift: CGFloat = 54
 
     var body: some View {
+        GeometryReader { geo in
+            puzzle(boardLimit:geo.size.height*0.54)
+        }
+    }
+
+    private func puzzle(boardLimit:CGFloat) -> some View {
         let ui = store.state.ui, current = queue.first
         // Hard mode gives no written hint, and the place only glows after three misses.
         let hinted = current.map { (misses[$0] ?? 0) >= (region == nil ? 3 : 2) } ?? false
         let finished = xp != nil && reveal == nil
         let wide = Tablet.shared.wide
-        VStack(spacing: 12) {
+        return VStack(spacing: 12) {
             if finished { done(ui).readable(640) } else {
                 let bar = HStack(spacing: 10) {
                     Text(region?.name(ui) ?? (hard ? L("Mode difficile", "Hard mode") : L("Le grand défi", "The big challenge"))).font(.text(14, .heavy)).foregroundStyle(.white)
@@ -352,7 +605,8 @@ private struct MapPuzzle: View {
                 let hand = Group {
                 if let reveal {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(L("Bien joué !", "Well done!")).font(.display(20)).foregroundStyle(Color.leafShade)
+                        Label(newStamp ? L("Nouveau timbre !","New passport stamp!") : L("Bien joué !","Well done!"),
+                              systemImage:newStamp ? "seal.fill" : "checkmark.circle.fill").font(.display(19)).foregroundStyle(Color.grape)
                         FactCard(p: drc.province(reveal))
                         Button(L("Continuer", "Continue")) { withAnimation(.spring(duration: 0.3)) { self.reveal = nil }; if placed.count == ids.count { finish() } }.buttonStyle(.chunky(.green))
                     }
@@ -362,12 +616,16 @@ private struct MapPuzzle: View {
                 }
                 }
                 if wide {
-                    MapSplit(window: window) { map } side: { VStack(spacing: 14) { bar; hand; Spacer(minLength: 0) } }.padding(.horizontal, -14)
+                    MapSplit(window: window) { map } side: { ScrollView { VStack(spacing: 14) { bar; hand } } }.padding(.horizontal, -14)
                 } else {
                     bar
-                    map
-                    hand
-                    Spacer(minLength: 0)
+                    map.frame(maxHeight:boardLimit)
+                    if reveal != nil {
+                        ScrollView { hand.padding(.bottom,14) }
+                    } else {
+                        hand
+                        Spacer(minLength:0)
+                    }
                 }
             }
         }
@@ -385,7 +643,10 @@ private struct MapPuzzle: View {
         }
         .onAppear {
             guard queue.isEmpty, placed.isEmpty else { return }
-            queue = ids.shuffled()
+            let stamps = Set(MapProgress.stamps)
+            let remaining = ids.filter { $0 != first }.shuffled()
+            let lead = first.map { ids.contains($0) ? [$0] : [] } ?? []
+            queue = region == nil ? ids.shuffled() : lead + remaining.filter { !stamps.contains($0) } + remaining.filter(stamps.contains)
             #if DEBUG
             // `-autoplay yes` places every province, `-autoplay hold` stops on the first fact card: for screenshots.
             guard let style = UserDefaults.standard.string(forKey: "autoplay") else { return }
@@ -444,7 +705,9 @@ private struct MapPuzzle: View {
 
     private func attempt(_ id: String, on target: String?) {
         if target == id {
-            Sfx.play(.correct, placed.count + 1); Haptic.success()
+            newStamp = !MapProgress.stamps.contains(id)
+            if newStamp { Sfx.play(.mbokaStamp) } else { Sfx.play(.correct,placed.count+1) }
+            Haptic.success()
             MapProgress.stamp(id)
             note = nil; wrong = nil
             withAnimation(.spring(duration: 0.4, bounce: 0.4)) {
@@ -466,7 +729,7 @@ private struct MapPuzzle: View {
     private func finish() {
         guard xp == nil else { return }
         MapProgress.record(level, stars: stars)
-        xp = store.complete(Rules.SessionResult(kind: .practice, unitId: nil, lessonIndex: nil, mistakes: totalMisses, bestCombo: ids.count)).xp
+        xp = store.complete(Rules.SessionResult(kind: .practice, unitId: nil, lessonIndex: nil, mistakes: totalMisses, bestCombo: ids.count), activity:"map").xp
         Sfx.play(.complete); Haptic.success()
     }
 
@@ -604,11 +867,11 @@ private struct MapAtlas: View {
     @State private var id: String?
     private let drc = DRC.shared
     var body: some View {
-        let map = MapCanvas(labels: id.map { [$0] } ?? [], tone: { $0 == id ? .right : .placed }, onTap: { tapped in
+        let map = MapCanvas(satellite:true, labels: id.map { [$0] } ?? [], tone: { $0 == id ? .right : .placed }, onTap: { tapped in
                     guard let tapped else { return }
                     Sfx.play(.tile, drc.ids.firstIndex(of: tapped) ?? 0); Haptic.tap()
                     withAnimation(.spring(duration: 0.3)) { id = tapped }
-                })
+                }).onAppear { Satellite.shared.load() }
         if Tablet.shared.wide {
             MapSplit { map; MapCredits() } side: { ScrollView { VStack(alignment: .leading, spacing: 12) { facts }.padding(.bottom, 20) } }
         } else {

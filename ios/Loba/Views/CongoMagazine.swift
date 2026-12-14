@@ -76,6 +76,7 @@ private struct MagazineCover: View {
 struct CongoMagazine: View {
     @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var heritage = false
     @State private var section = 0
     @State private var pageIndex = 0
     private var labels: [String] { [L("Terres", "Places"), L("Histoire", "History"), L("Cultures", "Culture"), L("Repères", "Facts")] }
@@ -96,7 +97,11 @@ struct CongoMagazine: View {
                     Text(L("Un petit voyage à chaque page", "A little adventure on every page")).font(.text(12)).foregroundStyle(Color.muted)
                 }
                 Spacer()
-                Text("🇨🇩").font(.system(size:28)).accessibilityHidden(true)
+                Button { heritage = true } label: {
+                    Label(L("Défis", "Play"), systemImage:"play.fill").font(.display(15))
+                        .padding(.horizontal,12).frame(minHeight:44).foregroundStyle(.white)
+                        .background(Color.skyShade, in: Capsule())
+                }.fullScreenCover(isPresented: $heritage) { WordWires(heritage: true) }
             }.padding(.horizontal,18)
             HStack(spacing:5) {
                 ForEach(labels.indices,id:\.self) { i in

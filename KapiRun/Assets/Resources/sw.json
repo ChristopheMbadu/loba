@@ -1,0 +1,72 @@
+{
+  "code": "sw",
+  "words": [
+    {
+      "answer": "Jambo",
+      "en": "Hello",
+      "fr": "Bonjour",
+      "phrase": false
+    },
+    {
+      "answer": "Habari gani?",
+      "en": "What's new?",
+      "fr": "Quoi de neuf ?",
+      "phrase": false
+    },
+    {
+      "answer": "Habari yako?",
+      "en": "How are you?",
+      "fr": "Comment vas-tu ?",
+      "phrase": false
+    },
+    {
+      "answer": "Nzuri",
+      "en": "Good",
+      "fr": "Bien",
+      "phrase": false
+    },
+    {
+      "answer": "Asante",
+      "en": "Thank you",
+      "fr": "Merci",
+      "phrase": false
+    },
+    {
+      "answer": "Karibu",
+      "en": "Welcome",
+      "fr": "Bienvenue",
+      "phrase": false
+    },
+    {
+      "answer": "Kwaheri",
+      "en": "Goodbye",
+      "fr": "Au revoir",
+      "phrase": false
+    },
+    {
+      "answer": "Jina lako nani?",
+      "en": "What's your name?",
+      "fr": "Comment tu t'appelles ?",
+      "phrase": false
+    },
+    {
+      "answer": "Asante sana",
+      "en": "Thank you very much",
+      "fr": "Merci beaucoup",
+      "phrase": true
+    },
+    {
+      "answer": "Jina lako nani?",
+      "en": "What's your name?",
+      "fr": "Comment tu t'appelles ?",
+      "phrase": true
+    },
+    {
+      "answer": "Jina langu ni Amani",
+      "en": "My name is Amani",
+      "fr": "Je m'appelle Amani",
+      "phrase": true
+    }
+  ],
+  "language": "Kiswahili"
+}

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the real Ituri scene code on stand-in UnityEngine types and writes snapshots for viewer.html. -->
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems><ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>CS0649;CS0414;CS0169;CS8981;CS0162;CS0219</NoWarn><Game>$(MSBuildThisFileDirectory)../..</Game></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="UnityStub.cs;Program.cs"/>
+    <Compile Include="$(Game)/Assets/Run/Okapi.cs;$(Game)/Assets/Run/Sculpt.cs;$(Game)/Assets/Run/Forest.cs;$(Game)/Assets/Run/Trail.cs;$(Game)/Assets/Run/Atmos.cs"/>
+  </ItemGroup>
+</Project>
