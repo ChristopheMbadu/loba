@@ -21,7 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -50,6 +54,10 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.congolingo.loba.LobaWidgets
+import com.congolingo.loba.R
+import com.congolingo.loba.core.Basics
+import com.congolingo.loba.core.PuzzleScores
+import com.congolingo.loba.core.MapProgress
 import com.congolingo.loba.core.Api
 import com.congolingo.loba.core.ApiError
 import com.congolingo.loba.core.AppStore
@@ -66,50 +74,24 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.min
 
-/** @param figure the picture beside the heading: the okapi for practice, the drum for quests, the chest for the shop. */
-@Composable
-private fun PageHead(title: String, text: String, figure: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ClothTitle(title)
-                Text(text, style = textFont(16), color = Ink2)
-            }
-            figure()
-        }
-        KubaBand(Modifier.align(Alignment.BottomCenter).alpha(0.8f), color = Cocoa, background = Sand, height = 8.dp)
-    }
-}
-
-/** One of a page's big buttons: a card, greyed out while it can't be used. */
-@Composable
-private fun Tile(enabled: Boolean = true, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.55f).card().tappable(enabled, onClick).padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically, content = content,
-    )
-}
-
-@Composable
-private fun TileCard(art: String, tint: Color, title: String, text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Tile(enabled, onClick) {
-        Box(Modifier.size(68.dp).background(tint, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) { Art(art, 40.dp) }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = textFont(19, W.HEAVY), color = Ink)
-            Text(text, style = textFont(15), color = Muted)
-        }
-    }
-}
-
 // MARK: - Practice
 
 @Composable
 fun PracticeView() {
     var mode by remember { mutableStateOf<PracticeMode?>(null) }
+    var gems by remember { mutableStateOf(false) }
+    var beats by remember { mutableStateOf(false) }
+    var runner by remember { mutableStateOf(false) }
+    var heritage by remember { mutableStateOf(false) }
+    var mandombe by remember { mutableStateOf(false) }
+    var river by remember { mutableStateOf(false) }
+    var wires by remember { mutableStateOf(false) }
     var puzzle by remember { mutableStateOf(false) }
     var guessing by remember { mutableStateOf(false) }
     var phrasebook by remember { mutableStateOf(false) }
     var map by remember { mutableStateOf(false) }
+    var radio by remember { mutableStateOf<com.congolingo.loba.core.RadioMix?>(null) }
+    var radioOwner by remember { mutableStateOf("") }
     var books by remember { mutableStateOf(false) }
     var basics by remember { mutableStateOf(false) }
 
@@ -118,50 +100,83 @@ fun PracticeView() {
     val due = Rules.reviewWords(s, s.lang, pool, Game.now()).size
     val seen = s.words.keys.any { it.startsWith("${s.lang}:") }
     val listen = s.voice && pool.count { it.audio != null } >= 4
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readable(720.dp).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        PageHead(L("Pratique", "Practice"), L("La pratique ne coûte jamais de cœurs. Les mots ratés reviennent plus souvent.", "Practice never costs hearts. Words you miss come back more often.")) { OkapiView(OkapiMood.IDLE, 78.dp) }
-        if (s.lang == "ln") {
-            TileCard("book", SunTint, L("Livres pour enfants", "Kids’ storybooks"), L("Lire en lingala de Kinshasa", "Read in Kinshasa Lingala")) { books = true }
+    val lingala = s.lang == "ln"
+    val mix = remember(s, AppStore.radioKey, AppStore.today, AppStore.units, radio) { AppStore.todaysMix() }
+    val call = if (lingala && AppStore.signedIn) KapiEntry(AppStore.learner?.email, pool) else null
+    val scores = PuzzleScores.all
+    val games = buildList {
+        add(PracticeItem(R.drawable.practice_gemquest, TileTone.GOLD, "Gem Quest",
+            L("Aligne les gemmes et révise tes mots.", "Match gems and review your words.")) { gems=true })
+        add(PracticeItem(R.drawable.practice_runner, TileTone.MINT, "Kapi Run",
+            L("Traverse Kinshasa en 2184 et ouvre les portes.", "Race through Kinshasa in 2184 and unlock the gates.")) { runner = true })
+        add(PracticeItem(R.drawable.practice_books, TileTone.LILAC, L("Histoire et cultures", "History & culture"),
+            L("Explore la RDC en famille.", "Explore the DRC together.")) { heritage = true })
+        add(PracticeItem(R.drawable.practice_mandombe, TileTone.BLUE, L("Académie Mandombe", "Mandombe Academy"),
+            L("Trace, lis et compose des phrases.", "Trace, read and build sentences.")) { mandombe = true })
+        add(PracticeItem(R.drawable.practice_river, TileTone.BLUE, L("Fleuve Congo", "Congo River"),
+            L("Six niveaux sur le fleuve.", "Six levels on the river.")) { river = true })
+        add(PracticeItem(R.drawable.practice_wires, TileTone.PEACH, L("Mots reliés", "Word Wires"),
+            L("Relie les lettres ou les mots.", "Connect letters or words.")) { wires = true })
+        add(PracticeItem(R.drawable.practice_hunt, TileTone.MINT, L("Mots mêlés", "Word hunt"),
+            L("Retrouve les mots cachés.", "Find the hidden words."),
+            stars = AppStore.units.sumOf { scores[it.id] ?: 0 }) { puzzle = true })
+        add(PracticeItem(R.drawable.practice_map, TileTone.BLUE, L("Carte du Congo", "Congo map"),
+            L("Replace les 26 provinces.", "Place all 26 provinces."),
+            stars = MapProgress.stars.values.sum()) { map = true })
+        if (lingala) add(PracticeItem(R.drawable.practice_numbers, TileTone.GOLD, L("Chiffres et couleurs", "Count & colour"),
+            L("Fais les courses avec Kapi.", "Shop with Kapi in Lingala."),
+            stars = Basics.readStars(Basics.key()).values.sum()) { basics = true })
+        add(PracticeItem(R.drawable.practice_guess, TileTone.LILAC, L("Devine le mot", "Guess the word"),
+            L("Jouez à deux.", "Play with a partner.")) { guessing = true })
+    }
+    val audio = buildList {
+        if (call != null) add(call)
+        if (lingala) add(PracticeItem(R.drawable.practice_radio,TileTone.GOLD,"Kapi Beats",
+            L("Crée ton rythme en lingala.","Mix a beat in Lingala.")){ beats=true })
+        val hint = when {
+            !s.voice -> L("Active la voix.", "Turn on voice audio.")
+            !listen -> L("Il faut 4 mots enregistrés.", "Needs 4 recorded words.")
+            else -> L("Tends l’oreille", "Train your ear")
         }
-        Tile(onClick = { basics = true }) {
-            Box(Modifier.size(68.dp).background(SkyTint, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) { Text("123", style = displayFont(24), color = SkyShade) }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(L("Mituya na langi · Compter et colorer", "Mituya na langi · Count and colour"), style = textFont(19, W.HEAVY), color = Ink)
-                Text(L("Les nombres jusqu’à 99 et les couleurs, pas à pas.", "Numbers up to 99 and the colours, step by step."), style = textFont(15), color = Muted)
-            }
-        }
-        TileCard(
-            "cards", LeafTint, L("Révision intelligente", "Smart review"),
-            if (seen) L("$due mots à revoir aujourd’hui", "$due words to review today") else L("Termine une leçon pour débloquer la révision.", "Finish a lesson to unlock review."),
-            enabled = seen,
-        ) { mode = PracticeMode.REVIEW }
-        TileCard(
-            "headphones", Plum.copy(alpha = 0.14f), L("Écoute", "Listening"),
-            if (listen) L("Reconnais les mots à l’oreille.", "Recognise words by ear.") else L("Pas encore assez d’enregistrements pour ces leçons.", "Not enough recordings for these lessons yet."),
-            enabled = listen,
-        ) { mode = PracticeMode.LISTEN }
-        TileCard(
-            "word", SkyTint, L("Mots mêlés", "Word hunt"),
-            L("Trouve les mots cachés : chacun révèle son sens et une phrase.", "Find the hidden words: each reveals its meaning and a sentence."),
-        ) { puzzle = true }
-        TileCard(
-            "cards", SunTint, L("Devine le mot", "Guess the word"),
-            L("À deux, fais deviner les mots de tes leçons.", "Play with a partner and guess words from your lessons."),
-        ) { guessing = true }
-        TileCard(
-            "book", LeafTint, L("Mon carnet", "My phrasebook"),
-            L("Garde tes mots et tes phrases avec leur traduction.", "Save your words and sentences with their translations."),
-        ) { phrasebook = true }
-        Tile(onClick = { map = true }) {
-            Box(Modifier.size(68.dp).background(LeafTint, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) { Text("🗺️", fontSize = 36.sp, color = Ink) }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(L("Mboka na biso · La carte du Congo", "Mboka na biso · The map of Congo"), style = textFont(19, W.HEAVY), color = Ink)
-                Text(L("Remets les 26 provinces à leur place et découvre le pays.", "Put the 26 provinces back in place and discover the country."), style = textFont(15), color = Muted)
-            }
-        }
+        add(PracticeItem(R.drawable.practice_listen, TileTone.LILAC, L("Écoute", "Listening"),
+            hint, enabled = listen) { mode = PracticeMode.LISTEN })
+        if (lingala) add(PracticeItem(R.drawable.practice_books, TileTone.PEACH, L("Livres illustrés", "Storybooks"),
+            L("Lis en lingala de Kinshasa.", "Read in Kinshasa Lingala.")) { books = true })
+    }
+    val saved = Notebook.read(Notebook.key()).size
+    val reviewLabel = when {
+        !seen -> L("Termine une leçon pour commencer.", "Finish a lesson to unlock.")
+        due == 0 -> L("À jour ! Rejoue quand tu veux.", "All caught up! Practise again.")
+        due == 1 -> L("1 mot à revoir", "1 word to review")
+        else -> L("$due mots à revoir", "$due words to review")
+    }
+    val phraseLabel = when (saved) {
+        0 -> L("Garde tes mots et tes phrases.", "Save words and phrases.")
+        1 -> L("1 entrée enregistrée", "1 entry saved")
+        else -> L("$saved entrées enregistrées", "$saved entries saved")
+    }
+    val words = listOf(
+        PracticeItem(R.drawable.practice_review, TileTone.MINT, L("Révision intelligente", "Smart review"),
+            reviewLabel, enabled = seen) { mode = PracticeMode.REVIEW },
+        PracticeItem(R.drawable.practice_phrase, TileTone.BLUE, L("Mon carnet", "My phrasebook"),
+            phraseLabel) { phrasebook = true },
+    )
+    PracticeRoom(games, audio, words, call != null, mix) {
+        radioOwner = AppStore.radioKey
+        radio = mix
     }
 
+    if (gems) FullScreenCover(onDismiss={ gems=false }) { WordWires(gems=true) { gems=false } }
+    if (beats) FullScreenCover(onDismiss={ beats=false }) { KapiBeats { beats=false } }
+    if (runner) FullScreenCover(onDismiss = { runner = false }) { WordWires(runner = true) { runner = false } }
+    if (heritage) FullScreenCover(onDismiss = { heritage = false }) { WordWires(heritage = true) { heritage = false } }
+    if (mandombe) FullScreenCover(onDismiss = { mandombe = false }) { WordWires(mandombe = true) { mandombe = false } }
+    if (river) FullScreenCover(onDismiss = { river = false }) { WordWires(river = true) { river = false } }
+    if (wires) FullScreenCover(onDismiss = { wires = false }) { WordWires { wires = false } }
     mode?.let { m -> FullScreenCover(onDismiss = { mode = null }) { LessonView(LessonMode.Practice(m), onClose = { mode = null }) } }
+    radio?.let { session ->
+        FullScreenCover(onDismiss = { radio = null }) { KapiRadio(session,radioOwner) { radio = null } }
+    }
     if (books) FullScreenCover(onDismiss = { books = false }) { KidsBooksView { books = false } }
     if (basics) FullScreenCover(onDismiss = { basics = false }) { BasicsGame(onClose = { basics = false }) }
     if (puzzle) FullScreenCover(onDismiss = { puzzle = false }) { PuzzleHub(onClose = { puzzle = false }) }
@@ -178,34 +193,44 @@ fun PracticeView() {
 
 @Composable
 fun QuestsView() {
-    val quests = Rules.dailyQuests(AppStore.state, AppStore.today)
+    val today = AppStore.today
+    val daily = AppStore.state.daily
+    val quests = Rules.dailyQuests(AppStore.state,today)
+    val done = quests.count { it.done }
+    fun claimed(q: Rules.Quest) = daily.day == today && q.id.raw in daily.claimed
+    val ready = quests.filter { it.done && !claimed(it) }.sumOf { it.reward }
     val art = mapOf("xp" to "bolt", "lessons" to "book", "combo" to "flame", "perfect" to "target")
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readable(720.dp).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        PageHead(L("Quêtes du jour", "Daily quests"), L("De nouvelles quêtes chaque matin. Les gemmes s’échangent à la boutique.", "New quests every morning. Spend your gems in the shop.")) { NgomaDrum(58.dp, modifier = Modifier.padding(bottom = 4.dp)) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readable(720.dp).padding(horizontal=18.dp,vertical=16.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+        GameHeading(L("Quêtes","Quests"),L("Aujourd’hui","Today"))
+        RewardScene(L("$done sur ${quests.size}","$done of ${quests.size}"),
+            when {
+                ready > 0 -> L("$ready gemmes à récupérer","$ready gems to claim")
+                done == quests.size -> L("À demain !","All done for today!")
+                else -> L("Quêtes terminées","Quests complete")
+            },R.drawable.practice_cup)
         for (q in quests) {
-            val claimed = q.id.raw in AppStore.state.daily.claimed
-            Column(
-                Modifier.fillMaxWidth().card(selected = q.done && !claimed, tint = Sun).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Art(art.getValue(q.id.raw), 40.dp)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(questTitle(q), style = textFont(17, W.HEAVY), color = Ink)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Meter(q.value.toDouble() / q.goal.toDouble(), Modifier.weight(1f), color = if (q.done) Leaf else Sun, height = 14.dp)
-                            Text("${min(q.value, q.goal)}/${q.goal}", style = textFont(13, W.HEAVY), color = Muted)
-                        }
+            val tone = if (claimed(q)) TileTone.MINT else if (q.done) TileTone.GOLD else TileTone.IVORY
+            Row(Modifier.fillMaxWidth().gameTile(tone).heightIn(min=86.dp).padding(14.dp),
+                horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                Art(art.getValue(q.id.raw),39.dp)
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Text(questTitle(q),style=displayFont(18),color=Ink)
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Meter(q.value.toDouble() / maxOf(1,q.goal), Modifier.weight(1f),if (q.done) Leaf else Grape,10.dp)
+                        Text("${minOf(q.value,q.goal)}/${q.goal}",style=textFont(13,W.HEAVY),color=Ink2)
                     }
                 }
-                if (q.done) {
-                    ChunkyButton(
-                        if (claimed) L("Récupéré", "Claimed") else "+${q.reward} " + L("gemmes", "gems"),
-                        kind = Chunky.SKY, small = true, enabled = !claimed,
-                        leading = { Icon(if (claimed) Icons.Rounded.Check else Icons.Rounded.Diamond, null, Modifier.size(18.dp), tint = if (claimed) Muted else Color.White) },
-                    ) {
+                when {
+                    claimed(q) -> Icon(Icons.Rounded.CheckCircle,L("Récupéré","Claimed"),Modifier.width(48.dp).size(30.dp),tint=hexColor("156849"))
+                    q.done -> ChunkyButton("+${q.reward}",kind=Chunky.SUN,small=true,
+                        modifier=Modifier.semantics { contentDescription = L("Récupérer ${q.reward} gemmes","Claim ${q.reward} gems") },
+                        leading={ Art("gem",19.dp) }) {
                         AppStore.claim(q.id)
                         Sfx.play(Sfx.Cue.COIN); Haptic.success()
+                    }
+                    else -> Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+                        Art("gem",19.dp)
+                        Text("+${q.reward}",style=displayFont(16),color=Ink)
                     }
                 }
             }
@@ -225,35 +250,46 @@ private fun questTitle(q: Rules.Quest): String = when (q.id) {
 @Composable
 fun ShopView() {
     val s = AppStore.state
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readable(720.dp).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        PageHead(L("Boutique", "Shop"), L("Dépense tes gemmes pour protéger ta série ou aller plus vite.", "Spend gems to protect your streak or go faster.")) { Art("chestOpen", 62.dp, Modifier.padding(bottom = 2.dp)) }
-        ShopRow(Rules.ShopItem.REFILL, "heart", CoralTint, L("Recharge de cœurs", "Heart refill"), L("Retrouve tes 5 cœurs tout de suite.", "Get all 5 hearts back right away."))
-        ShopRow(
-            Rules.ShopItem.FREEZE, "freeze", SkyTint, L("Gel de série", "Streak freeze"),
-            L("Protège ta série si tu rates un jour. Tu en as ${s.freezes} sur ${Game.maxFreezes}.", "Protects your streak if you miss a day. You have ${s.freezes} of ${Game.maxFreezes}."),
-        )
-        ShopRow(
-            Rules.ShopItem.DOUBLE_XP, "bolt", SunTint, L("Double XP", "Double XP"),
-            if (Game.now() < s.doubleXpUntil) L("Actif en ce moment !", "Active right now!") else L("Deux fois plus d’XP pendant 15 minutes.", "Twice the XP for 15 minutes."),
-        )
+    val now = Game.now()
+    val full = Rules.syncHearts(s,now).hearts >= Game.maxHearts
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readable(720.dp).padding(horizontal=18.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
+        GameHeading(L("Boutique","Shop"))
+        RewardScene(L("${s.gems} gemmes","${s.gems} gems"),L("Gagne des gemmes avec les quêtes.","Earn gems from quests."),R.drawable.practice_purse)
+        ShopRow(Rules.ShopItem.REFILL,R.drawable.practice_refill,TileTone.PEACH,L("Recharge de cœurs","Heart refill"),
+            if (full) L("Tous tes cœurs sont pleins.","Your hearts are full.") else L("Retrouve tes ${Game.maxHearts} cœurs.","Restore all ${Game.maxHearts} hearts."))
+        ShopRow(Rules.ShopItem.FREEZE,R.drawable.practice_ice,TileTone.BLUE,L("Gel de série","Streak freeze"),
+            L("Un jour manqué sans perdre ta série. ${s.freezes}/${Game.maxFreezes} en réserve.","Skip a day and keep your streak. ${s.freezes}/${Game.maxFreezes} saved."))
+        ShopRow(Rules.ShopItem.DOUBLE_XP,R.drawable.practice_boost,TileTone.GOLD,L("Double XP","Double XP"),
+            if (now < s.doubleXpUntil) L("Bonus en cours !","Boost active!") else L("Deux fois plus d’XP pendant 15 min.","Earn twice the XP for 15 min."))
     }
 }
 
 @Composable
-private fun ShopRow(item: Rules.ShopItem, art: String, tint: Color, title: String, text: String) {
-    val can = Rules.canBuy(AppStore.state, item, Game.now())
-    Row(
-        Modifier.fillMaxWidth().card().padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(64.dp).background(tint, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) { Art(art, 40.dp) }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = textFont(18, W.HEAVY), color = Ink)
-            Text(text, style = textFont(14), color = Muted)
-        }
-        ChunkyButton("${item.price}", kind = Chunky.OUTLINE, small = true, enabled = can, leading = { Art("gem", 18.dp) }) {
+private fun ShopRow(item: Rules.ShopItem,art:Int,tone:TileTone,title:String,text:String) {
+    val can = Rules.canBuy(AppStore.state,item,Game.now())
+    val shortfall = item.price - AppStore.state.gems
+    val priceButton: @Composable () -> Unit = {
+        ChunkyButton("${item.price}",kind=Chunky.OUTLINE,small=true,enabled=can,leading={ Art("gem",20.dp) },
+            modifier=Modifier.semantics { contentDescription = L("Acheter $title pour ${item.price} gemmes","Buy $title for ${item.price} gems") }) {
             AppStore.buy(item)
             Sfx.play(if (item == Rules.ShopItem.REFILL) Sfx.Cue.HEART else Sfx.Cue.COIN); Haptic.success()
+        }
+    }
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().gameTile(tone)) {
+        val narrow = maxWidth < 330.dp || fontScale > 1.15f
+        Row(Modifier.fillMaxWidth().heightIn(min=110.dp).padding(start=4.dp,end=12.dp,top=15.dp,bottom=15.dp),
+            horizontalArrangement=Arrangement.spacedBy(if (narrow) 10.dp else 5.dp),verticalAlignment=Alignment.CenterVertically) {
+            Column(Modifier.padding(start=if (narrow) 6.dp else 0.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                GameArt(art,Modifier.width(80.dp))
+                if (narrow) priceButton()
+            }
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Text(title,style=displayFont(20),color=Ink)
+                Text(text,style=textFont(14,W.BOLD),color=Ink2)
+                if (shortfall > 0) Text(L("Il manque $shortfall gemmes","$shortfall more gems needed"),style=textFont(13,W.HEAVY),color=Grape)
+            }
+            if (!narrow) priceButton()
         }
     }
 }
@@ -262,6 +298,7 @@ private fun ShopRow(item: Rules.ShopItem, art: String, tint: Color, title: Strin
 
 @Composable
 fun ProfileView() {
+    var page by rememberSaveable { mutableStateOf(0) }
     var reminder by remember { mutableStateOf(Reminder.isOn) }
     var editing by remember { mutableStateOf(false) }
     var auth by remember { mutableStateOf<AuthMode?>(null) }
@@ -284,91 +321,101 @@ fun ProfileView() {
     val s = AppStore.state
     val ui = s.ui
     val learner = AppStore.learner
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readable(720.dp).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Row(
-            Modifier.fillMaxWidth().tappable { editing = true },
-            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(84.dp).background(SkyTint, CircleShape), contentAlignment = Alignment.Center) { if (s.avatar == "🦜") Art("navProfile", 64.dp) else Text(s.avatar, fontSize = 46.sp, color = Ink) }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(s.name.ifEmpty { learner?.name ?: L("Apprenant", "Learner") }, style = displayFont(26), color = Ink)
-                Text(L("Modifier le profil", "Edit profile"), style = textFont(14, W.BOLD), color = Sky)
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCell("flame", "${Rules.visibleStreak(s, AppStore.today)}", L("Jours de série", "Day streak"))
-                StatCell("bolt", "${s.xp}", "XP")
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCell("word", "${Rules.wordsLearned(s, s.lang)}", L("Mots appris", "Words learned"))
-                StatCell("trophy", "${s.bestStreak}", L("Meilleure série", "Best streak"))
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(L("Cette semaine", "This week"), style = displayFont(22), color = Ink)
-            Box(Modifier.fillMaxWidth().card().padding(vertical = 12.dp, horizontal = 6.dp)) { WeekStrip(Modifier.fillMaxWidth()) }
-        }
-
-        Column {
-            SectionTitle(L("Réglages", "Settings"))
-            SettingRow(L("Widget Kapi", "Kapi widget"), sub = L("Ta série sur l’écran d’accueil.", "Your streak on your Home Screen.")) {
-                ChunkyButton(L("Ajouter", "Add widget"), kind = Chunky.OUTLINE, small = true) {
-                    if (!LobaWidgets.canPin(context) || !LobaWidgets.pin(context)) widgetHelp = true
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readable(720.dp).padding(horizontal=18.dp,vertical=16.dp), verticalArrangement=Arrangement.spacedBy(15.dp)) {
+        GameHeading(L("Profil","Profile"))
+        GameScene(Modifier.tappable { editing = true }) {
+            Row(Modifier.fillMaxWidth().padding(18.dp),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically) {
+                Box(Modifier.size(78.dp).background(CreamInk,CircleShape).border(3.dp,Mango,CircleShape),contentAlignment=Alignment.Center) {
+                    if (s.avatar == "🦜") Art("navProfile",62.dp) else Text(s.avatar,fontSize=43.sp,color=Ink)
                 }
-            }
-            SettingRow(L("J’apprends", "I’m learning")) {
-                PickerMenu(s.lang, AppStore.catalog.languages.map { it.code to capitalized(it.name(ui)) }) { AppStore.setLang(it) }
-            }
-            SettingRow(L("Langue de l’interface", "Interface language")) { UiSwitch() }
-            SettingRow(L("Objectif du jour", "Daily goal")) {
-                PickerMenu(s.goal, Game.goals.map { it to "$it XP" }) { AppStore.setGoal(it) }
-            }
-            ToggleRow(L("Effets sonores", "Sound effects"), s.sound) { AppStore.toggleSound() }
-            ToggleRow(L("Couper tous les sons", "Mute all audio"), Music.mutedAll) { Music.toggleMute() }
-            SettingRow(L("Ambiance musicale", "Music style"), sub = L("Rumba congolaise ou mélodies sans paroles.", "Congolese rumba or tunes without vocals.")) {
-                PickerMenu(Music.style, listOf("groove" to L("Rumba", "Rumba"), "instrumental" to L("Instrumentales", "Game instrumentals"))) { Music.chooseStyle(it) }
-            }
-            ToggleRow(L("Ambiance sonore", "Background audio"), Music.enabled) { Music.toggle() }
-            ToggleRow(L("Enregistrements audio", "Audio recordings"), s.voice) { AppStore.toggleVoice() }
-            ToggleRow(L("Rappel du soir (19 h)", "Evening reminder (7 pm)"), reminder) { scope.launch { reminder = Reminder.set(!reminder) } }
-
-        }
-
-        Column {
-            SectionTitle(L("Compte", "Account"))
-            if (learner != null) {
-                SettingRow(learner.name, sub = learner.email) {
-                    ChunkyButton(L("Déconnexion", "Sign out"), kind = Chunky.OUTLINE, small = true) { confirmSignOut = true }
-                }
-            } else {
-                Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        L("Ta progression est gardée sur ce téléphone. Crée un compte pour la retrouver partout.", "Your progress is kept on this phone. Create an account to find it everywhere."),
-                        style = textFont(15), color = Ink2,
-                    )
-                    ChunkyButton(L("Créer un compte", "Create an account"), kind = Chunky.GREEN) { auth = AuthMode.SIGNUP }
-                    ChunkyButton(L("J’ai déjà un compte", "I already have an account"), kind = Chunky.OUTLINE) { auth = AuthMode.LOGIN }
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Text(s.name.ifEmpty { learner?.name ?: L("Apprenant","Learner") },style=displayFont(26),color=CreamInk)
+                    Text(L("Modifier le profil","Edit profile"),style=textFont(15,W.HEAVY),color=Mango)
                 }
             }
         }
+        GameSwitch(listOf(L("Progrès","Progress"),L("Réglages","Settings")),page) { page = it }
+        if (page == 0) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StatCell("flame", "${Rules.visibleStreak(s, AppStore.today)}", L("Jours de série", "Day streak"))
+                    StatCell("bolt", "${s.xp}", "XP")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StatCell("word", "${Rules.wordsLearned(s, s.lang)}", L("Mots appris", "Words learned"))
+                    StatCell("trophy", "${s.bestStreak}", L("Meilleure série", "Best streak"))
+                }
+            }
 
-        if (accountError.isNotEmpty()) Text(accountError, style = textFont(14, W.BOLD), color = CoralShade)
-        Text(
-            L("Politique de confidentialité", "Privacy policy"), style = textFont(15, W.BOLD), color = Sky,
-            modifier = Modifier.tappable { try { links.openUri(Api.url("/privacy.html")) } catch (_: Exception) {} },
-        )
-        Text(
-            L("Effacer ma progression", "Erase my progress").uppercase(), style = textFont(14, W.HEAVY), color = Coral,
-            modifier = Modifier.tappable { confirmErase = true },
-        )
-        if (AppStore.signedIn) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(L("Cette semaine", "This week"), style = displayFont(22), color = Ink)
+                Box(Modifier.fillMaxWidth().card().padding(vertical = 12.dp, horizontal = 6.dp)) { WeekStrip(Modifier.fillMaxWidth()) }
+            }
+
+        } else {
+            Column(Modifier.fillMaxWidth().gameTile(TileTone.IVORY).padding(12.dp)) {
+                SectionTitle(L("Apprentissage","Learning"))
+                AndroidVersion()
+                SettingRow(L("Widget Kapi", "Kapi widget"), sub = L("Ta série sur l’écran d’accueil.", "Your streak on your Home Screen.")) {
+                    ChunkyButton(L("Ajouter", "Add widget"), kind = Chunky.OUTLINE, small = true) {
+                        if (!LobaWidgets.canPin(context) || !LobaWidgets.pin(context)) widgetHelp = true
+                    }
+                }
+                SettingRow(L("J’apprends", "I’m learning")) {
+                    PickerMenu(s.lang, AppStore.catalog.languages.map { it.code to capitalized(it.name(ui)) }) { AppStore.setLang(it) }
+                }
+                SettingRow(L("Langue de l’interface", "Interface language")) { UiSwitch() }
+                SettingRow(L("Objectif du jour", "Daily goal")) {
+                    PickerMenu(s.goal, Game.goals.map { it to "$it XP" }) { AppStore.setGoal(it) }
+                }
+                ToggleRow(L("Rappel du soir (19 h)", "Evening reminder (7 pm)"), reminder) { scope.launch { reminder = Reminder.set(!reminder) } }
+            }
+            Column(Modifier.fillMaxWidth().gameTile(TileTone.IVORY).padding(12.dp)) {
+                SectionTitle(L("Audio","Audio"))
+                ToggleRow(L("Effets sonores", "Sound effects"), s.sound) { AppStore.toggleSound() }
+                ToggleRow(L("Couper tous les sons", "Mute all audio"), Music.mutedAll) { Music.toggleMute() }
+                SettingRow(L("Ambiance musicale", "Music style"), sub = L("Rumba congolaise ou mélodies sans paroles.", "Congolese rumba or tunes without vocals.")) {
+                    PickerMenu(Music.style, listOf("groove" to L("Rumba", "Rumba"), "instrumental" to L("Instrumentales", "Game instrumentals"))) { Music.chooseStyle(it) }
+                }
+                ToggleRow(L("Ambiance sonore", "Background audio"), Music.enabled) { Music.toggle() }
+                ToggleRow(L("Enregistrements audio", "Audio recordings"), s.voice) { AppStore.toggleVoice() }
+
+
+            }
+
+            Column(Modifier.fillMaxWidth().gameTile(TileTone.IVORY).padding(12.dp)) {
+                SectionTitle(L("Compte", "Account"))
+                if (learner != null) {
+                    SettingRow(learner.name, sub = learner.email) {
+                        ChunkyButton(L("Déconnexion", "Sign out"), kind = Chunky.OUTLINE, small = true) { confirmSignOut = true }
+                    }
+                } else {
+                    Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            L("Ta progression est gardée sur ce téléphone. Crée un compte pour la retrouver partout.", "Your progress is kept on this phone. Create an account to find it everywhere."),
+                            style = textFont(15), color = Ink2,
+                        )
+                        ChunkyButton(L("Créer un compte", "Create an account"), kind = Chunky.GREEN) { auth = AuthMode.SIGNUP }
+                        ChunkyButton(L("J’ai déjà un compte", "I already have an account"), kind = Chunky.OUTLINE) { auth = AuthMode.LOGIN }
+                    }
+                }
+            }
+
+            if (accountError.isNotEmpty()) Text(accountError, style = textFont(14, W.BOLD), color = CoralShade)
             Text(
-                L("Supprimer mon compte", "Delete my account").uppercase(), style = textFont(14, W.HEAVY), color = Coral,
-                modifier = Modifier.tappable { password = ""; confirmDelete = true },
+                L("Politique de confidentialité", "Privacy policy"), style = textFont(15, W.BOLD), color = Grape,
+                modifier = Modifier.tappable { try { links.openUri(Api.url("/privacy.html")) } catch (_: Exception) {} },
             )
+            Text(
+                L("Effacer ma progression", "Erase my progress"), style = textFont(14, W.HEAVY), color = CoralShade,
+                modifier = Modifier.tappable { confirmErase = true },
+            )
+            if (AppStore.signedIn) {
+                Text(
+                    L("Supprimer mon compte", "Delete my account"), style = textFont(14, W.HEAVY), color = CoralShade,
+                    modifier = Modifier.tappable { password = ""; confirmDelete = true },
+                )
+            }
         }
     }
 
@@ -413,11 +460,12 @@ fun ProfileView() {
 
 @Composable
 private fun RowScope.StatCell(art: String, value: String, label: String) {
-    Row(Modifier.weight(1f).card().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    val tone = when (art) { "flame" -> TileTone.PEACH; "bolt" -> TileTone.GOLD; "word" -> TileTone.MINT; else -> TileTone.LILAC }
+    Row(Modifier.weight(1f).gameTile(tone).heightIn(min=86.dp).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Art(art, 34.dp)
         Column(Modifier.weight(1f)) {
             Text(value, style = displayFont(22), color = Ink)
-            Text(label, style = textFont(13), color = Muted)
+            Text(label, style = textFont(13,W.HEAVY), color = Ink2)
         }
     }
 }
@@ -447,16 +495,17 @@ private fun SettingRow(label: String, sub: String? = null, trailing: @Composable
 private fun ToggleRow(label: String, on: Boolean, flip: () -> Unit) {
     SettingRow(label) {
         Switch(
+            modifier=Modifier.semantics { contentDescription = label },
             checked = on, onCheckedChange = { Sfx.play(Sfx.Cue.TAP); flip() },
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White, checkedTrackColor = Sky, checkedBorderColor = Sky,
+                checkedThumbColor = Color.White, checkedTrackColor = Grape, checkedBorderColor = Grape,
                 uncheckedThumbColor = Color.White, uncheckedTrackColor = LineShade, uncheckedBorderColor = LineShade,
             ),
         )
     }
 }
 
-/** The iOS menu picker: the current choice in blue, opening a list of the others. */
+/** The iOS menu picker: the current choice in violet, opening a list of the others. */
 @Composable
 private fun <T> PickerMenu(selected: T, options: List<Pair<T, String>>, onPick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -465,13 +514,13 @@ private fun <T> PickerMenu(selected: T, options: List<Pair<T, String>>, onPick: 
             Modifier.tappable { open = true }.defaultMinSize(minHeight = 44.dp).padding(start = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(options.firstOrNull { it.first == selected }?.second ?: "", style = textFont(17), color = Sky)
+            Text(options.firstOrNull { it.first == selected }?.second ?: "", style = textFont(17), color = Grape)
             Icon(Icons.Rounded.UnfoldMore, null, Modifier.size(18.dp), tint = Sky)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Color.White) {
             for ((value, label) in options) {
                 DropdownMenuItem(
-                    text = { Text(label, style = textFont(17, if (value == selected) W.HEAVY else W.SEMIBOLD), color = if (value == selected) Sky else Ink) },
+                    text = { Text(label, style = textFont(17, if (value == selected) W.HEAVY else W.SEMIBOLD), color = if (value == selected) Grape else Ink) },
                     onClick = { open = false; onPick(value) },
                 )
             }
@@ -496,7 +545,7 @@ private fun Confirm(title: String, message: String, action: String, onDismiss: (
             }
         },
         confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(action, style = textFont(16, W.HEAVY), color = Coral) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(L("Annuler", "Cancel"), style = textFont(16, W.BOLD), color = Sky) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L("Annuler", "Cancel"), style = textFont(16, W.BOLD), color = Grape) } },
     )
 }
 

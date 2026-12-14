@@ -79,16 +79,21 @@ fun PhrasebookView(key: String, onClose: () -> Unit) {
 
     Column(Modifier.fillMaxWidth().raffiaGround().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(L("Mon carnet", "My phrasebook"), Modifier.weight(1f), style = displayFont(26), color = Ink)
+            Text("CongoLingo",Modifier.weight(1f),style=displayFont(20),color=Grape)
             PhrasebookLink(L("Terminé", "Done"), Modifier.padding(horizontal = 12.dp), W.BOLD, onClose)
         }
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item(key="intro") {
+                GameIntro(com.congolingo.loba.R.drawable.practice_phrase,L("Mon carnet","My phrasebook"),
+                    L("Prépare tes cartes pour Devine le mot.","Build your deck for Guess the Word."),TileTone.BLUE)
+            }
             item(key = "form") {
                 Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PhrasebookKind(listOf(L("Mot ou expression", "Word or phrase"), L("Phrase", "Sentence")), if (sentence) 1 else 0) { sentence = it == 1 }
+                    GameSwitch(listOf(L("Mot ou expression", "Word or phrase"), L("Phrase", "Sentence")), if (sentence) 1 else 0) { sentence = it == 1 }
                     LobaTextField(term, { term = it }, placeholder = L("Dans la langue apprise", "In the language you’re learning"), singleLine = false)
                     LobaTextField(translation, { translation = it }, placeholder = L("Traduction", "Translation"), singleLine = false)
                     ChunkyButton(L("Enregistrer", "Save"), enabled = term.trim().isNotEmpty() && translation.trim().isNotEmpty()) {
+                        com.congolingo.loba.core.League.record("phrase")
                         save(listOf(Notebook.Entry(term = term.trim(), translation = translation.trim(), sentence = sentence)) + entries)
                         term = ""
                         translation = ""
@@ -123,20 +128,6 @@ fun PhrasebookView(key: String, onClose: () -> Unit) {
 @Composable
 private fun PhrasebookLink(text: String, modifier: Modifier, weight: W, onClick: () -> Unit) {
     Box(modifier.defaultMinSize(minHeight = 44.dp).tappable(onClick = onClick), contentAlignment = Alignment.CenterStart) {
-        Text(text, style = textFont(17, weight), color = Sky)
-    }
-}
-
-/** The segmented control between "word" and "sentence". */
-@Composable
-private fun PhrasebookKind(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(Line).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        options.forEachIndexed { i, label ->
-            Box(
-                Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(9.dp)).background(if (i == selected) Color.White else Color.Transparent)
-                    .tappable { onSelect(i) }.padding(horizontal = 6.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text(label, style = textFont(14, if (i == selected) W.HEAVY else W.SEMIBOLD), color = if (i == selected) Ink else Ink2, textAlign = TextAlign.Center) }
-        }
+        Text(text, style = textFont(17, weight), color = Grape)
     }
 }

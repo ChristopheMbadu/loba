@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -162,7 +164,7 @@ fun Modifier.tappable(enabled: Boolean = true, onClick: () -> Unit): Modifier = 
 
 enum class Chunky { GREEN, SKY, SUN, OUTLINE, DANGER }
 
-/** `Button(...).buttonStyle(.chunky(.green))` on iOS. The label is shown in capitals. */
+/** `Button(...).buttonStyle(.chunky(.green))` on iOS. */
 @Composable
 fun ChunkyButton(
     text: String,
@@ -175,31 +177,32 @@ fun ChunkyButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val (face, edge, ink) = if (!enabled) Triple(Line, LineShade, Muted) else when (kind) {
-        Chunky.GREEN -> Triple(Leaf, LeafShade, Color.White)
-        Chunky.SKY -> Triple(Sky, SkyShade, Color.White)
-        Chunky.SUN -> Triple(Sun, SunShade, Ink)
-        Chunky.OUTLINE -> Triple(Color.White, Line, Sky)
-        Chunky.DANGER -> Triple(Coral, CoralShade, Color.White)
+    val (face, edge, ink) = if (!enabled) Triple(Line, LineShade, Ink2) else when (kind) {
+        Chunky.GREEN -> Triple(Mango, MangoEdge, NightEdge)
+        Chunky.SKY -> Triple(Grape, NightEdge, Color.White)
+        Chunky.SUN -> Triple(Mango, MangoEdge, NightEdge)
+        Chunky.OUTLINE -> Triple(Color.White, Line, Grape)
+        Chunky.DANGER -> Triple(CoralShade, hexColor("8B2543"), Color.White)
     }
     val depth by animateDpAsState(if (pressed) 0.dp else 5.dp, spring(stiffness = 1500f), label = "depth")
     LaunchedEffect(pressed) { if (pressed) { Sfx.play(Sfx.Cue.TAP); Haptic.tap() } }
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(22.dp)
     Box(
         (if (small) modifier else modifier.fillMaxWidth())
             .padding(bottom = 5.dp)
-            .drawBehind { drawRoundRect(edge, Offset(0f, 5.dp.toPx()), size, CornerRadius(18.dp.toPx())) }
+            .drawBehind { drawRoundRect(edge, Offset(0f, 5.dp.toPx()), size, CornerRadius(22.dp.toPx())) }
             .offset(y = 5.dp - depth)
             .clip(shape)
             .background(face)
             .then(if (kind == Chunky.OUTLINE && enabled) Modifier.border(2.dp, Line, shape) else Modifier)
             .clickable(interaction, indication = null, enabled = enabled, onClick = onClick)
-            .padding(vertical = if (small) 10.dp else 16.dp, horizontal = if (small) 18.dp else 20.dp),
+            .heightIn(min = if (small) 44.dp else 52.dp)
+            .padding(vertical = if (small) 9.dp else 13.dp, horizontal = if (small) 15.dp else 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             leading?.invoke()
-            Text(text.uppercase(), style = textFont(if (small) 15 else 17, W.HEAVY), color = ink, letterSpacing = 0.8.sp, textAlign = TextAlign.Center)
+            Text(text, style = displayFont(if (small) 17 else 20), color = ink, textAlign = TextAlign.Center)
         }
     }
 }
@@ -211,9 +214,9 @@ fun Modifier.card(selected: Boolean = false, tint: Color = Sky): Modifier = this
         val r = CornerRadius(20.dp.toPx())
         val border = if (selected) tint else Line
         drawRoundRect(border, Offset(0f, 4.dp.toPx()), size, r)
-        drawRoundRect(Color.White, Offset.Zero, size, r)
+        drawRoundRect(TileTone.IVORY.surface, Offset.Zero, size, r)
         if (selected) drawRoundRect(tint.copy(alpha = 0.12f), Offset.Zero, size, r)
-        val w = 2.dp.toPx()
+        val w = if (selected) 2.dp.toPx() else 1.25.dp.toPx()
         drawRoundRect(border, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(20.dp.toPx() - w / 2), style = Stroke(w))
     }
 
@@ -330,10 +333,10 @@ fun StatsBar(modifier: Modifier = Modifier) {
                 .tappable { Music.toggleMute() }, contentAlignment = Alignment.Center) {
                 Icon(if (Music.mutedAll) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
                     contentDescription = if (Music.mutedAll) L("Activer le son", "Unmute audio") else L("Couper le son", "Mute audio"),
-                    tint = if (Music.mutedAll) Muted else Sky, modifier = Modifier.size(21.dp))
+                    tint = if (Music.mutedAll) Ink2 else Grape, modifier = Modifier.size(21.dp))
             }
         }
-        KubaBand(Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = 0.9f }, color = Cocoa, background = Sand, height = 8.dp)
+        KubaBand(Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = 0.56f }, color = Grape, background = Sand, height = 6.dp)
     }
 }
 
@@ -381,17 +384,18 @@ fun UiSwitch(modifier: Modifier = Modifier) {
         for (lang in listOf(UiLang.FR, UiLang.EN)) {
             val on = AppStore.state.ui == lang
             Text(
-                lang.raw.uppercase(), style = textFont(13, W.HEAVY), color = if (on) Sky else Muted,
+                lang.raw.uppercase(), style = textFont(13, W.HEAVY), color = if (on) Color.White else Ink2,
                 modifier = Modifier
                     .drawBehind {
                         if (on) {
                             val r = CornerRadius(10.dp.toPx())
                             drawRoundRect(Color.Black.copy(alpha = 0.08f), Offset(0f, 2.dp.toPx()), size, r)
-                            drawRoundRect(Color.White, Offset.Zero, size, r)
+                            drawRoundRect(Grape, Offset.Zero, size, r)
                         }
                     }
                     .tappable { Sfx.play(Sfx.Cue.TAP); AppStore.setUi(lang) }
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                    .defaultMinSize(minWidth = 44.dp,minHeight = 44.dp).padding(horizontal = 10.dp, vertical = 12.dp),
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -436,7 +440,7 @@ fun MusicToggle(modifier: Modifier = Modifier, size: Dp = 42.dp) {
 /** `.fieldStyle()` on iOS: the white box, edged in cocoa, around a text field. */
 fun Modifier.fieldStyle(): Modifier {
     val shape = RoundedCornerShape(14.dp)
-    return clip(shape).background(Color.White).border(2.dp, Cocoa.copy(alpha = 0.28f), shape).padding(14.dp)
+    return clip(shape).background(Color.White).border(1.5.dp, LineShade, shape).padding(14.dp)
 }
 
 @Composable

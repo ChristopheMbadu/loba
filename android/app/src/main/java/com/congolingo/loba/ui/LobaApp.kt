@@ -1,6 +1,17 @@
 package com.congolingo.loba.ui
 
+import androidx.compose.ui.semantics.selected
+
+import androidx.compose.ui.semantics.semantics
+
+import androidx.compose.material.icons.rounded.CheckCircle
+
 import android.content.Context
+import android.media.AudioManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import com.congolingo.loba.core.Music
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.AnimatedContent
@@ -39,6 +50,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -61,6 +73,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,11 +113,34 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.sin
 
+private enum class QuietReason { AppMuted, Volume }
+
 @Composable
 fun RootView() {
     var launched by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { Sfx.warmUp(); AppStore.start() }
     LaunchedEffect(Unit) { DRC.refresh() }
+    val context = LocalContext.current
+    var needsNotice by remember { mutableStateOf(false) }
+    val active = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    var quietReason by remember { mutableStateOf<QuietReason?>(null) }
+    LaunchedEffect(launched, active) {
+        if (!launched || !active) return@LaunchedEffect
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        while (true) {
+            val reason = when {
+                Music.mutedAll -> QuietReason.AppMuted
+                audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 || audio.isStreamMute(AudioManager.STREAM_MUSIC) -> QuietReason.Volume
+                else -> null
+            }
+            if (reason == null) needsNotice = false
+            else if (quietReason == null) needsNotice = true
+            quietReason = reason
+            delay(1000)
+        }
+    }
+    var radio by remember { mutableStateOf<com.congolingo.loba.core.RadioMix?>(null) }
+    var radioOwner by remember { mutableStateOf("") }
     val hello = remember { CompletableDeferred<Unit>() }
     LaunchedEffect(Unit) {
         // Kapi's hello is watched up to the moment the name has settled, however long the animation took to
@@ -123,8 +159,50 @@ fun RootView() {
                 else -> TabsView()
             }
         }
+        val reason = quietReason
+        if (launched && active && needsNotice && reason != null) {
+            fun acknowledge() {
+                needsNotice = false
+            }
+            androidx.compose.ui.window.Dialog(onDismissRequest = { acknowledge() }) {
+                Column(
+                    Modifier.widthIn(max = 350.dp).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy((-8).dp)
+                ) {
+                    androidx.compose.foundation.Image(
+                        androidx.compose.ui.res.painterResource(drawableId("exit-kapi")), null,
+                        Modifier.height(102.dp).zIndex(1f)
+                    )
+                    Column(
+                        Modifier.fillMaxWidth().background(Paper, RoundedCornerShape(26.dp)).padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(L("Écoute avec Kapi", "Listen with Kapi"), style = displayFont(26), color = Ink, textAlign = TextAlign.Center)
+                        Text(when (reason) {
+                            QuietReason.AppMuted -> L("Le son est coupé dans CongoLingo. Réactive-le dans les réglages du jeu.", "CongoLingo is muted. Turn sound back on in the game settings.")
+                            QuietReason.Volume -> L("Le volume multimédia est coupé. Monte-le pour entendre Kapi.", "Your media volume is muted. Turn it up to hear Kapi.")
+                        },
+                            style = textFont(17), color = Ink2, textAlign = TextAlign.Center)
+                        ChunkyButton(L("C’est parti !", "Let’s play!")) { acknowledge() }
+                    }
+                }
+            }
+        }
         DebugLaunch()
-        AnimatedVisibility(!launched, enter = fadeIn(tween(0)), exit = fadeOut(tween(400)) + scaleOut(tween(400), targetScale = 1.08f)) { SplashView(onReady = { hello.complete(Unit) }) }
+        AnimatedVisibility(!launched, enter = fadeIn(tween(0)), exit = fadeOut(tween(400)) + scaleOut(tween(400), targetScale = 1.08f)) {
+            SplashView(onReady = { hello.complete(Unit) }) { session ->
+                if (!launched) {
+                    radioOwner = AppStore.radioKey
+                    radio = session
+                    hello.complete(Unit)
+                }
+            }
+        }
+        radio?.let { session ->
+            FullScreenCover(onDismiss = { radio = null }) { KapiRadio(session,radioOwner) { radio = null } }
+        }
     }
 }
 
@@ -137,6 +215,10 @@ fun RootView() {
 private fun DebugLaunch() {
     var cover by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
+        if (DebugFlags.screen in listOf("runner","gems","academy","beats","heritage","wires","river","league")) {
+            cover = DebugFlags.screen
+            return@LaunchedEffect
+        }
         if (!DebugFlags.demo) return@LaunchedEffect
         AppStore.continueAsGuest()
         if (!AppStore.state.onboarded && DebugFlags.screen != "onboarding") AppStore.finishOnboarding("ln", 20)
@@ -147,6 +229,14 @@ private fun DebugLaunch() {
     FullScreenCover(onDismiss = close) {
         val unit = AppStore.units.firstOrNull()
         when {
+            name == "runner" -> WordWires(runner=true,onClose=close)
+            name == "gems" -> WordWires(gems=true,onClose=close)
+            name == "academy" -> WordWires(mandombe=true,onClose=close)
+            name == "beats" -> KapiBeats(close)
+            name == "heritage" -> WordWires(heritage=true,onClose=close)
+            name == "river" -> WordWires(river=true,onClose=close)
+            name == "wires" -> WordWires(onClose=close)
+            name == "league" -> LeagueScreen("Lingala League",close)
             name == "map" -> MapGameView(onClose = close)
             name == "basics" -> BasicsGame(onClose = close)
             name == "puzzle" || name == "puzzles" -> PuzzleHub(autostart = name == "puzzle", onClose = close)
@@ -226,8 +316,8 @@ fun LandingView() {
                     val g = greetings[n % greetings.size]
                     Bubble {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(g.first, style = displayFont(24), color = SkyShade)
-                            Text(g.second, style = textFont(14), color = Muted)
+                            Text(g.first, style = displayFont(24), color = Grape)
+                            Text(g.second, style = textFont(14), color = Ink2)
                         }
                     }
                 }
@@ -281,7 +371,7 @@ fun LandingView() {
                     topBar(Modifier.statusBarsPadding().padding(horizontal = 20.dp).padding(top = 6.dp))
                 }
                 Box(Modifier.fillMaxWidth().background(Paper, RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))) {
-                    KubaBand(Modifier.padding(horizontal = 30.dp).offset(y = 8.dp), color = Cocoa, background = Sand, height = 12.dp)
+                    KubaBand(Modifier.padding(horizontal = 30.dp).offset(y = 8.dp), color = Grape.copy(alpha=.56f), background = Sand, height = 6.dp)
                     Column(
                         Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -416,24 +506,24 @@ fun AuthView(initial: AuthMode, onClose: () -> Unit) {
         Modifier.fillMaxWidth().background(Paper).verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // A strip of the land, with Loba in front of the forest and an okapi looking on.
-        Box(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-            Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(24.dp))) {
-                Scenery(Modifier.fillMaxSize(), water = 0f)
-                Row(Modifier.align(Alignment.BottomStart).padding(start = 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    KapiView(if (signup) KapiMood.CHEER else KapiMood.HELLO, height = 104.dp)
-                    Bubble(Modifier.padding(bottom = 34.dp)) {
-                        Text(if (signup) L("Enchanté !", "Nice to meet you!") else L("Te revoilà !", "Welcome back!"), style = textFont(16, W.BOLD), color = Ink)
-                    }
+        GameScene {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(start=18.dp,top=20.dp,bottom=20.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Text(if (signup) L("Crée ton compte","Create your account") else L("Connexion","Sign in"),style=displayFont(27),color=CreamInk)
+                    Text(if (signup) L("Retrouve tes progrès sur tous tes appareils.","Keep your progress on every device.") else L("Reprends là où tu t’es arrêté.","Pick up where you left off."),
+                        style=textFont(15,W.BOLD),color=Color.White)
+                }
+                Box(Modifier.width(124.dp).height(142.dp),contentAlignment=Alignment.TopCenter) {
+                    LivePortrait(Modifier.requiredSize(126.dp,189.dp).offset(y=33.dp))
                 }
             }
-            KubaBand(Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp).offset(y = 5.dp), color = Cocoa, background = Sand, height = 10.dp)
         }
-        Text(if (signup) L("Crée ton compte", "Create your account") else L("Connexion", "Sign in"), style = displayFont(30), color = Ink)
-        Text(
-            if (signup) L("Ta progression te suit sur tous tes appareils.", "Your progress follows you on every device.") else L("Reprends là où tu t’es arrêté.", "Pick up where you left off."),
-            style = textFont(16), color = Ink2,
-        )
+        if (signup) {
+            Text(
+                L("Pour entendre les mots, monte le volume multimédia de ton téléphone.", "To hear each word, turn up your phone’s media volume."),Modifier.gameTile(TileTone.BLUE).padding(14.dp),
+                style = textFont(16, W.BOLD), color = Ink
+            )
+        }
 
         if (AppStore.googleAvailable) {
             ChunkyButton(
@@ -462,7 +552,7 @@ fun AuthView(initial: AuthMode, onClose: () -> Unit) {
         }
         if (!signup) {
             val resetLabel = L("Mot de passe oublié ?", "Forgot password?")
-            Text(resetLabel, style = textFont(15, W.BOLD), color = Sky,
+            Text(resetLabel, style = textFont(15, W.BOLD), color = Grape,
                 modifier = Modifier.tappable { if (!busy) { resetComplete = false; recovering = true } }.padding(vertical = 12.dp))
         }
         if (!signup && resetComplete) Text(L("Mot de passe modifié. Connecte-toi.", "Password updated. Sign in with your new password."))
@@ -477,7 +567,7 @@ fun AuthView(initial: AuthMode, onClose: () -> Unit) {
         Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).tappable { error = ""; mode = if (signup) AuthMode.LOGIN else AuthMode.SIGNUP }, contentAlignment = Alignment.Center) {
             Text(
                 if (signup) L("J’ai déjà un compte", "I already have an account") else L("Nouveau ? Créer un compte", "New here? Create an account"),
-                style = textFont(15, W.HEAVY), color = Sky,
+                style = textFont(15, W.HEAVY), color = Grape,
             )
         }
 
@@ -594,27 +684,29 @@ fun OnboardingView() {
             if (step == 0) {
                 AppStore.catalog.languages.forEachIndexed { i, l ->
                     Row(
-                        Modifier.fillMaxWidth().tappable { Sfx.play(Sfx.Cue.TILE, i); lang = l.code }.card(selected = lang == l.code).padding(16.dp),
+                        Modifier.fillMaxWidth().tappable { Sfx.play(Sfx.Cue.TILE, i); lang = l.code }.gameTile(if (lang == l.code) TileTone.MINT else TileTone.IVORY).semantics { selected = lang == l.code }.padding(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
                         LangBadge(l.code, hexColor(l.color))
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(l.name(ui).replaceFirstChar { it.uppercase() }, style = textFont(19, W.HEAVY), color = Ink)
-                            Text(l.region(ui), style = textFont(14), color = Muted)
+                        Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(l.name(ui).replaceFirstChar { it.uppercase() }, style = displayFont(20), color = Ink)
+                            Text(l.region(ui), style = textFont(14), color = Ink2)
                         }
+                        if (lang == l.code) Icon(Icons.Rounded.CheckCircle,null,Modifier.size(22.dp),tint=hexColor("156849"))
                     }
                 }
             } else {
                 val labels = listOf(L("Tranquille", "Easy"), L("Régulier", "Regular"), L("Sérieux", "Serious"), L("Intense", "Intense"))
                 Game.goals.forEachIndexed { i, g ->
                     Row(
-                        Modifier.fillMaxWidth().tappable { Sfx.play(Sfx.Cue.TILE, i); goal = g }.card(selected = goal == g).padding(16.dp),
+                        Modifier.fillMaxWidth().tappable { Sfx.play(Sfx.Cue.TILE, i); goal = g }.gameTile(if (goal == g) TileTone.MINT else TileTone.IVORY).semantics { selected = goal == g }.padding(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Art("bolt", 28.dp)
-                        Text("$g XP", style = textFont(19, W.HEAVY), color = Ink)
+                        Text("$g XP", style = displayFont(20), color = Ink)
                         Spacer(Modifier.weight(1f))
-                        Text(labels[i], style = textFont(15), color = Muted)
+                        Text(labels[i], style = textFont(15), color = Ink2)
+                        if (goal == g) Icon(Icons.Rounded.CheckCircle,null,Modifier.size(22.dp),tint=hexColor("156849"))
                     }
                 }
             }

@@ -109,6 +109,16 @@ private class BasicsPlay(val data: BasicsData, val key: String) {
 
     fun grade(right: Boolean, picked: Int? = null) {
         if (status != Status.ANSWERING) return
+        if(right) {
+            val term=when(val a=asks[index]) {
+                is Basics.Ask.Count -> Basics.word(a.n,data.numbers)
+                is Basics.Ask.Read -> Basics.word(a.n,data.numbers)
+                is Basics.Ask.Build -> Basics.word(a.n,data.numbers)
+                is Basics.Ask.Paint -> data.colors[a.color].term
+                is Basics.Ask.Name -> data.colors[a.color].term
+            }
+            com.congolingo.loba.core.League.record("word",term)
+        }
         this.picked = picked
         status = if (right) Status.RIGHT else Status.WRONG
         if (right) { combo += 1; Sfx.play(Sfx.Cue.CORRECT, combo); Haptic.success() } else { combo = 0; mistakes += 1; Sfx.play(Sfx.Cue.WRONG); Haptic.error() }
@@ -127,6 +137,7 @@ private class BasicsPlay(val data: BasicsData, val key: String) {
             index += 1; status = Status.ANSWERING; picked = null; built = emptyList()
         } else {
             val won = Basics.stars(mistakes, asks.size)
+            if(won>0)com.congolingo.loba.core.League.record("numbers")
             Basics.keep(won, level, key)
             stars = Basics.readStars(key)
             Sfx.play(if (won > 0) Sfx.Cue.COMPLETE else Sfx.Cue.WHOOSH)
@@ -238,25 +249,20 @@ private fun Star(size: Dp, on: Boolean) {
 
 @Composable
 private fun Hub(play: BasicsPlay, onClose: () -> Unit) {
+    var market by remember { mutableStateOf(false) }
+    if (market) FullScreenCover(onDismiss = { market = false }) { WordWires(market = play.data) { market = false } }
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) { Close(onClose) }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).readable(560.dp).padding(start = 18.dp, end = 18.dp, bottom = 30.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-                KapiView(KapiMood.HELLO, 120.dp)
-                Bubble(Modifier.weight(1f, fill = false).padding(bottom = 26.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("Mituya na langi", style = displayFont(22), color = Ink)
-                        Text(L("Compte et colore en lingala.", "Count and colour in Lingala."), style = textFont(15), color = Ink2)
-                    }
-                }
-            }
-            KubaBand(Modifier.clip(CircleShape), height = 9.dp)
-            ClothTitle(L("Mituya · Les nombres", "Mituya · Numbers"), size = 22)
+            GameIntro(com.congolingo.loba.R.drawable.practice_numbers,L("Le marché de Kapi","Kapi’s Market"),L("Compte les fruits, trouve ton bus et paie en jetons. En lingala, à ton rythme.","Count fruit, catch a bus and pay in tokens. Try it in Lingala at your own pace."),TileTone.GOLD)
+            ChunkyButton(L("Explorer le marché","Explore the market")) { market = true }
+            Text(L("Leçons · Mituya na langi","Lessons · Mituya na langi"),style=textFont(15,W.BOLD),color=Ink2)
+            Text(L("Mituya · Les nombres", "Mituya · Numbers"),style=displayFont(22),color=Ink)
             for (level in Basics.levels.filter { !it.colours }) LevelCard(play, level)
-            ClothTitle(L("Langi · Les couleurs", "Langi · Colours"), Modifier.padding(top = 6.dp), size = 22)
+            Text(L("Langi · Les couleurs", "Langi · Colours"),Modifier.padding(top=6.dp),style=displayFont(22),color=Ink)
             for (level in Basics.levels.filter { it.colours }) LevelCard(play, level)
         }
     }
@@ -270,7 +276,7 @@ private fun LevelCard(play: BasicsPlay, level: Basics.Level) {
     val taste = if (level.colours) data.colors.take(3).joinToString(" · ") { it.term } else level.numbers.take(3).joinToString(" · ") { Basics.word(it, data.numbers) }
     val label = "${title(level)}, $won/3"
     Row(
-        Modifier.fillMaxWidth().alpha(if (open) 1f else 0.6f).card()
+        Modifier.fillMaxWidth().alpha(if (open) 1f else 0.6f).gameTile(if (won>0) TileTone.MINT else TileTone.IVORY)
             .tappable(enabled = open) { Sfx.play(Sfx.Cue.TAP); play.level = level; play.phase = Phase.LEARN }
             .clearAndSetSemantics { contentDescription = label }
             .padding(14.dp),
@@ -293,7 +299,7 @@ private fun LevelCard(play: BasicsPlay, level: Basics.Level) {
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(if (level.colours) L("Les six couleurs", "The six colours") else title(level), style = textFont(19, W.HEAVY), color = Ink)
+            Text(if (level.colours) L("Les six couleurs", "The six colours") else title(level), style = displayFont(19), color = Ink)
             Text(
                 if (open) "$taste…" else L("Gagne une étoile au niveau précédent.", "Earn a star on the level before."),
                 style = textFont(14), color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -341,7 +347,19 @@ private fun Learn(play: BasicsPlay) {
                         style = textFont(16, W.BOLD), color = Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                for (n in level.numbers) {
+                var first by remember(level.id) { mutableIntStateOf(21) }
+                if (many) {
+                    for (group in (21..91 step 10).toList().chunked(3)) {
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            for (start in group) {
+                                ChunkyButton("$start–${if (start == 91) 100 else start+8}", Modifier.weight(1f),
+                                    kind = if (start == first) Chunky.GREEN else Chunky.OUTLINE, small = true) { first = start }
+                            }
+                        }
+                    }
+                    Text(L("Le quiz mélange tous les groupes.","The quiz mixes all groups."),style=textFont(14),color=Ink2)
+                }
+                for (n in level.numbers.filter { !many || it in first..(first+9) }) {
                     Row(row, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("$n", style = displayFont(26), color = SkyShade, modifier = Modifier.width(52.dp))
                         BasicText(

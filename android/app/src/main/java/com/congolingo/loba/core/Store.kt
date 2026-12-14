@@ -142,7 +142,11 @@ object AppStore {
     }
 
     /** Daily rollover and heart regeneration, whenever the learner comes back. */
-    fun tick() = update { Rules.rollDaily(Rules.syncHearts(it, Game.now()), Game.dayKey()) }
+    fun tick() {
+        update { Rules.rollDaily(Rules.syncHearts(it, Game.now()), Game.dayKey()) }
+        League.select()
+        League.sync()
+    }
 
     fun finishOnboarding(lang: String, goal: Int) = update { it.copy(lang = lang, goal = goal, onboarded = true) }
     fun setUi(ui: UiLang) = update { it.copy(ui = ui) }
@@ -152,21 +156,39 @@ object AppStore {
     fun toggleSound() = update { it.copy(sound = !it.sound) }
     fun toggleVoice() = update { it.copy(voice = !it.voice) }
     fun loseHeart() = update { Rules.loseHeart(it, Game.now()) }
-    fun recordWord(term: String, correct: Boolean) = update { Rules.recordWord(it, it.lang, term, correct, Game.now()) }
+    fun recordWord(term: String, correct: Boolean) {
+        if(correct) League.record("word",term)
+        update { Rules.recordWord(it, it.lang, term, correct, Game.now()) }
+    }
     fun claim(quest: Rules.QuestId) = update { Rules.claimQuest(it, quest, Game.dayKey()) }
     fun buy(item: Rules.ShopItem) = update { Rules.buy(it, item, Game.now()) }
     fun openChest(unit: LessonUnit) = update { Rules.openChest(it, unit) }
 
-    fun complete(result: Rules.SessionResult): Rules.Reward {
+    fun complete(result: Rules.SessionResult,activity:String?=null): Rules.Reward {
+        League.record(activity ?: if(result.kind==Rules.SessionKind.LESSON)"lesson" else "review")
         val (next, reward) = Rules.completeSession(state, result, Game.now(), Game.dayKey())
         update { next }
         return reward
+    }
+
+    val radioKey get() = PlayCheckpoint.key(learner?.email, state.lang, "radio-v1")
+    fun todaysMix() = RadioMix.make(state, Rules.unlockedWords(state,units), Game.dayKey(), Game.now(), PlayCheckpoint.load(radioKey))
+    fun keepRadio(mix: RadioMix, key: String) {
+        if (!admitted || key != radioKey || mix.day != Game.dayKey()) return
+        if (mix.finished) {
+            val saved = PlayCheckpoint.load(key)
+            if (saved?.optString("day") == mix.day && saved.optInt("earned",-1) >= 0) return
+            League.record("radio")
+            update { mix.settle(it, Game.now(), Game.dayKey()) }
+        }
+        PlayCheckpoint.save(key,mix.saved())
     }
 
     fun eraseProgress() {
         val ui = state.ui
         update { GameState(ui = ui) }
         PuzzleScores.clear()
+        League.clear()
         PlayCheckpoint.clear()
         MapProgress.clear()
     }
@@ -237,6 +259,7 @@ object AppStore {
 
     /** Forgets everything stored on this phone (signing out on a shared phone). */
     private fun forget() {
+        League.clear()
         pushJob?.cancel()
         remember(null)
         guest = false

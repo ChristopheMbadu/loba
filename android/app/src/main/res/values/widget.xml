@@ -1,7 +1,7 @@
 <resources>
     <!-- The home-screen widget (iOS: WidgetFaces.swift). The words it shows are written in WidgetSnapshot.kt;
          these are only for the phone's list of widgets, which follows the phone's language. -->
-    <string name="widget_name">Kapi</string>
+    <string name="widget_name" translatable="false">Kapi</string>
     <string name="widget_description">Your streak and a word from Kapi, all through the day.</string>
     <string name="widget_sample_days">days</string>
     <string name="widget_sample_line">Today’s lesson is waiting.</string>

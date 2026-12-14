@@ -182,24 +182,24 @@ fun TabsView() {
     } else {
         Column(Modifier.fillMaxSize().background(Paper).statusBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) { page() }
-            // The bar at the bottom is paper too, edged in cocoa, with cocoa labels.
+            // The bar at the bottom is paper too, with a violet selection.
             Row(
                 Modifier.fillMaxWidth().background(Paper)
-                    .drawBehind { drawRect(Cocoa.copy(alpha = 0.35f), Offset.Zero, Size(size.width, 1.dp.toPx())) }
+                    .drawBehind { drawRect(Line, Offset.Zero, Size(size.width, 1.dp.toPx())) }
                     .navigationBarsPadding().padding(top = 4.dp, bottom = 2.dp),
             ) { items(Modifier.weight(1f), true) }
         }
     }
 }
 
-/** The artwork is drawn at 30 points, as in the iOS tab bar. `bar`: in the bar at the bottom, where the labels are cocoa. */
+/** The artwork is drawn at 30 points, as in the iOS tab bar. `bar`: in the bar at the bottom, where space is limited. */
 @Composable
 private fun TabItem(art: String, label: String, selected: Boolean, modifier: Modifier, badge: Int = 0, bar: Boolean = false, onClick: () -> Unit) {
-    val ink = if (bar) (if (selected) Cocoa else Cocoa.copy(alpha = 0.55f)) else if (selected) Sky else Muted
+    val ink = if (selected) Grape else Ink2
     Column(
         modifier
             .selectable(selected, remember { MutableInteractionSource() }, indication = null, role = Role.Tab, onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(horizontal = if (bar) 1.dp else 5.dp).background(if (selected) TileTone.LILAC.surface else Color.Transparent,RoundedCornerShape(21.dp)).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
         Box {
@@ -323,41 +323,32 @@ private fun UnitSection(
     fun y(i: Int): Dp = pathTop + pathSpacing * i
 
     Column(Modifier.fillMaxWidth()) {
-        // The unit's name on plain paper: its colour is kept for the tab, the label and the stones below.
-        val shape = RoundedCornerShape(18.dp)
-        val tab = if (unlocked) colors.first else LineShade
-        val ink = if (unlocked) colors.second else Muted
-        Row(
-            Modifier.zIndex(1f).padding(start = 16.dp, end = 16.dp, top = 18.dp).fillMaxWidth()
-                .clip(shape).background(Color.White)
-                .drawBehind { drawRect(tab, size = Size(7.dp.toPx(), size.height)) }
-                .border(2.dp, Line, shape)
-                .padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    "${L("Unité", "Unit")} $number · ${unit.words.size} ${L("mots", "words")}".uppercase(),
-                    style = textFont(12, W.HEAVY), letterSpacing = 1.2.sp, color = ink,
-                )
-                Text(unit.name(ui), style = displayFont(21), color = if (unlocked) Ink else Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (unlocked) {
-                val progress = "$done/$lessonsPerUnit"
-                Row(Modifier.clearAndSetSemantics { contentDescription = progress }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (i in 0 until lessonsPerUnit) Box(Modifier.size(8.dp).background(if (i < done) Sun else Line, CircleShape))
+        val current = isCurrent && unlocked
+        val tone = if (current) TileTone.DUSK else if (unlocked) TileTone.MINT else TileTone.IVORY
+        Row(Modifier.zIndex(1f).padding(start=18.dp,end=18.dp,top=16.dp).fillMaxWidth()
+            .gameTile(tone,24.dp).padding(horizontal=16.dp,vertical=14.dp),
+            horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                Text("${L("Unité","Unit")} $number · ${unit.words.size} ${L("mots","words")}",
+                    style=textFont(14,W.HEAVY),color=if (current) Mango else Ink2)
+                val name = unit.name(ui)
+                val parts = name.split(if (" — " in name) " — " else "! ",limit=2)
+                val suffix = if (parts.size > 1 && " — " !in name) "!" else ""
+                Text(parts.first()+suffix,style=displayFont(24),color=if(current) CreamInk else Ink)
+                if (parts.size > 1) Text(parts.last(),style=textFont(15,W.BOLD),color=if(current) Color.White else Ink2)
+                if (unlocked) {
+                    val progress = L("$done leçons sur $lessonsPerUnit","$done of $lessonsPerUnit lessons")
+                    Row(Modifier.padding(top=5.dp).clearAndSetSemantics { contentDescription=progress },horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                        repeat(lessonsPerUnit) { i ->
+                            val tint = if (i < done) { if (current) Mango else LeafShade } else if (current) Color.White.copy(alpha=.3f) else Line
+                            Box(Modifier.width(18.dp).height(6.dp).background(tint,CircleShape))
+                        }
+                    }
                 }
             }
             if (unit.tip.isNotEmpty()) {
-                Row(
-                    Modifier.defaultMinSize(minHeight = 44.dp).clip(RoundedCornerShape(12.dp))
-                        .background((if (unlocked) colors.first else Muted).copy(alpha = 0.12f))
-                        .tappable { Sfx.play(Sfx.Cue.TAP); guide() }.padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(18.dp), tint = ink)
-                    Text(L("Guide", "Guide"), style = textFont(14, W.HEAVY), color = ink)
-                }
+                ChunkyButton(L("Guide","Guide"),kind=if(current) Chunky.SUN else Chunky.OUTLINE,small=true,
+                    leading={ Icon(Icons.AutoMirrored.Rounded.MenuBook,null,Modifier.size(17.dp),tint=if(current) NightEdge else Grape) }) { guide() }
             }
         }
 
@@ -496,7 +487,7 @@ private fun NodeView(state: NodeState, index: Int, colors: Pair<Color, Color>, a
         if (state == NodeState.CURRENT) {
             val shape = RoundedCornerShape(11.dp)
             Text(
-                L("Commencer", "Start").uppercase(), style = textFont(13, W.HEAVY), color = colors.first, maxLines = 1, softWrap = false,
+                L("Commencer", "Start"), style = displayFont(16), color = Grape, maxLines = 1, softWrap = false,
                 modifier = Modifier.align(Alignment.TopCenter).wrapContentSize(Alignment.TopCenter, unbounded = true)
                     .offset { IntOffset(0, (bob.value * density).roundToInt()) }
                     .drawBehind { drawRoundRect(Color.Black.copy(alpha = 0.12f), Offset(0f, 3.dp.toPx()), size, CornerRadius(11.dp.toPx())) }
@@ -559,14 +550,9 @@ private fun StartSheet(target: LessonTarget, start: () -> Unit) {
         L("Découvre les premiers mots", "Meet the first words"), L("Découvre la suite", "Meet the rest"),
         L("Mélange et premières phrases", "Mix and first sentences"), L("Écris et construis", "Type and build"),
     )
-    Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(target.unit.name(AppStore.state.ui), style = displayFont(24), color = Ink)
-        Text(
-            "${L("Leçon", "Lesson")} ${target.index + 1} ${L("sur", "of")} $lessonsPerUnit · " + steps[target.index % 4],
-            style = textFont(16), color = Ink2,
-        )
-        // The iOS sheet is 250 points tall: this keeps the button clear of the text.
-        Spacer(Modifier.height(24.dp))
+    Column(Modifier.fillMaxWidth().background(Paper).verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        GameIntro(com.congolingo.loba.R.drawable.practice_books,target.unit.name(AppStore.state.ui),
+            "${L("Leçon","Lesson")} ${target.index+1} ${L("sur","of")} $lessonsPerUnit · " + steps[target.index % 4],TileTone.LILAC)
         ChunkyButton(if (replay) L("Refaire · +10 XP", "Replay · +10 XP") else L("Commencer · +10 XP", "Start · +10 XP"), kind = Chunky.GREEN, onClick = start)
     }
 }
@@ -574,38 +560,27 @@ private fun StartSheet(target: LessonTarget, start: () -> Unit) {
 @Composable
 private fun GuideSheet(unit: LessonUnit) {
     val ui = AppStore.state.ui
-    val forest = Color(0xff0d4128)
-    val outline = Color(0xff422519)
     val total = unit.words.count { it.audio != null }
     var playing by remember(unit.id) { mutableStateOf<Int?>(null) }
     var heard by remember(unit.id) { mutableStateOf(emptySet<Int>()) }
     androidx.compose.runtime.DisposableEffect(unit.id) { onDispose { Voice.stop() } }
     Column(Modifier.fillMaxWidth().background(Paper).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(Modifier.fillMaxWidth().background(Color(0xffffc324)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(drawableId("guide-dj")), null, Modifier.width(116.dp).height(104.dp))
-                Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                    Text(unit.name(ui), style = displayFont(29), color = forest)
-                    Text(L("Touche une case pour écouter.", "Tap a pad to hear the word."), style = textFont(15, W.BOLD), color = forest)
-                }
-            }
-            Row(Modifier.fillMaxWidth().background(forest, CircleShape).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (total in 1..12) repeat(total) { i ->
-                    Box(Modifier.padding(end = 4.dp).size(8.dp).background(if (i < heard.size) Coral else Paper, CircleShape))
-                }
-                Spacer(Modifier.weight(1f))
-                Text(L("${heard.size} sur $total écoutés", "${heard.size} of $total heard"), style = textFont(15, W.BOLD), color = Color.White)
-            }
+        Box(Modifier.padding(horizontal=14.dp,vertical=6.dp)) {
+            GameIntro(com.congolingo.loba.R.drawable.practice_listen,unit.name(ui),L("Touche un mot pour l’écouter.","Tap a word to hear it."),TileTone.LILAC)
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Meter(heard.size.toDouble()/maxOf(1,total),Modifier.weight(1f),Grape,10.dp)
+            Text(L("${heard.size} sur $total écoutés","${heard.size} of $total heard"),style=textFont(14,W.HEAVY),color=Ink2)
         }
         unit.words.indices.chunked(2).forEach { indices ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 indices.forEach { i ->
                     val word = unit.words[i]
                     val active = playing == i
-                    val ink = if (active) Color.White else forest
-                    val shape = RoundedCornerShape(18.dp)
-                    Column(Modifier.weight(1f).background(outline, shape).padding(bottom = if (active) 1.dp else 4.dp)
-                        .background(if (active) Color(0xff087555) else Paper, shape).border(2.dp, outline, shape)
+                    val ink = if (active) Color.White else Ink
+                    val tone = if (active) TileTone.DUSK else if (i in heard) TileTone.MINT else TileTone.IVORY
+                    Column(Modifier.weight(1f).padding(top=if (active) 3.dp else 0.dp)
+                        .gameTile(tone,depth=if (active) 1.dp else 4.dp)
                         .clickable(enabled = word.audio != null, role = Role.Button) {
                             Voice.stop()
                             playing = i
@@ -625,8 +600,7 @@ private fun GuideSheet(unit: LessonUnit) {
                 if (indices.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-        KubaBand(color = forest, height = 10.dp)
-        if (unit.tip.isNotBlank()) Text(unit.tip, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = textFont(15), color = Cocoa)
+        if (unit.tip.isNotBlank()) Text(unit.tip, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = textFont(15), color = Ink2)
     }
 }
 
@@ -638,7 +612,7 @@ private fun TodayCard() {
     val done = xp >= s.goal
     // One quiet row: the goal on the left, the week on the right. The river below is the picture on this page.
     Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp).fillMaxWidth().card().padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 2.dp).fillMaxWidth().gameTile(if (done) TileTone.MINT else TileTone.IVORY).padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         GoalRing(xp.toDouble() / max(1, s.goal).toDouble(), 46.dp, track = Line)
@@ -668,11 +642,11 @@ private fun WeekDots() {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, locale).uppercase(locale),
-                    style = textFont(11, W.HEAVY), color = if (back == 0) SunShade else Muted,
+                    style = textFont(11, W.HEAVY), color = if (back == 0) Grape else Ink2,
                 )
                 Box(
                     Modifier.size(12.dp).background(if (lit) Sun else Line, CircleShape)
-                        .border(2.dp, if (back == 0 && !lit) Sun else Color.Transparent, CircleShape),
+                        .border(2.dp, if (back == 0 && !lit) Grape else Color.Transparent, CircleShape),
                 )
             }
         }

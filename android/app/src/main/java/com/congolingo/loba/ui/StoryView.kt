@@ -162,6 +162,7 @@ fun StoryView(onClose: () -> Unit) {
     fun go(to: Int) {
         val next = max(0, min(last, to))
         if (next == page) return
+        if(next==last)com.congolingo.loba.core.League.record("story")
         forward = next > page
         if (page == 0) Sfx.play(Sfx.Cue.CALL) else Sfx.play(Sfx.Cue.PAGE, next)
         if (next == 2) scope.launch { delay(600); Sfx.play(Sfx.Cue.SPLASH) }

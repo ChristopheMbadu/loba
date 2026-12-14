@@ -70,7 +70,10 @@ object Rules {
 
     data class SessionResult(val kind: SessionKind, val unitId: String? = null, val lessonIndex: Int? = null, val mistakes: Int, val bestCombo: Int)
 
-    data class Reward(val xp: Int, val gems: Int, val perfect: Boolean, val streakExtended: Boolean)
+    enum class Celebration { PERFECT, UNIT, WEEK }
+
+    data class Reward(val xp: Int, val gems: Int, val perfect: Boolean, val streakExtended: Boolean,
+                      val celebration: Celebration? = null)
 
     fun lessonXp(r: SessionResult): Int = (if (r.kind == SessionKind.LESSON) 10 else 8) + (if (r.mistakes == 0) 5 else 0)
 
@@ -82,7 +85,9 @@ object Rules {
         val before = n.lastActiveDay
         n = recordActivity(n, today)
         var progress = n.progress
+        var completedUnit = false
         if (r.kind == SessionKind.LESSON && r.unitId != null && r.lessonIndex != null) {
+            completedUnit = r.lessonIndex + 1 >= lessonsPerUnit && (s.progress[r.unitId] ?: 0) < lessonsPerUnit
             // Replaying an earlier lesson never moves progress backwards.
             progress = progress + (r.unitId to minOf(lessonsPerUnit, maxOf(progress[r.unitId] ?: 0, r.lessonIndex + 1)))
         }
@@ -93,7 +98,14 @@ object Rules {
                 perfect = n.daily.perfect + (if (perfect) 1 else 0),
             ),
         )
-        return n to Reward(xp, gems, perfect, before != today)
+        val celebration = when {
+            r.kind != SessionKind.LESSON -> null
+            completedUnit -> Celebration.UNIT
+            before != today && n.streak > 0 && n.streak % 7 == 0 -> Celebration.WEEK
+            perfect -> Celebration.PERFECT
+            else -> null
+        }
+        return n to Reward(xp, gems, perfect, before != today, celebration)
     }
 
     // spaced repetition

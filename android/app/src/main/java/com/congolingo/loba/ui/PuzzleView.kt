@@ -165,25 +165,14 @@ fun PuzzleHub(autostart: Boolean = false, onClose: () -> Unit) {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                FriendView(Clip.PangolinThinking, 108.dp, pause = 0.6)
-                Bubble(Modifier.weight(1f, fill = false)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(L("Mots mêlés", "Word hunt"), style = displayFont(26), color = Ink)
-                        Text(
-                            L("Trouve les mots cachés. Chacun te révèle son sens et une phrase.", "Find the hidden words. Each one reveals its meaning and a sentence."),
-                            style = textFont(15), color = Ink2,
-                        )
-                    }
-                }
-            }
-            KubaBand(Modifier.clip(CircleShape), height = 10.dp)
+            GameIntro(com.congolingo.loba.R.drawable.practice_hunt,L("Mots mêlés","Word hunt"),
+                L("Trouve chaque mot pour découvrir son sens et une phrase.","Find a word to reveal its meaning and a sentence."),TileTone.MINT)
             units.forEachIndexed { i, unit ->
                 key(unit.id) {
                     val locked = i > open
                     val stars = scores[unit.id] ?: 0
                     Row(
-                        Modifier.fillMaxWidth().card(selected = i == open, tint = Sun).tappable(enabled = !locked) { playing = unit }.padding(14.dp),
+                        Modifier.fillMaxWidth().gameTile(if(i == open) TileTone.GOLD else TileTone.IVORY).tappable(enabled = !locked) { playing = unit }.padding(14.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
@@ -193,7 +182,7 @@ fun PuzzleHub(autostart: Boolean = false, onClose: () -> Unit) {
                         ) { Text(if (locked) "🔒" else unit.icon, fontSize = 30.sp, color = Ink) }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(L("Grille ${i + 1}", "Puzzle ${i + 1}").uppercase(), style = textFont(12, W.HEAVY), color = Muted, letterSpacing = 1.2.sp)
-                            Text(unit.name(ui), style = textFont(18, W.HEAVY), color = if (locked) Muted else Ink, textAlign = TextAlign.Start)
+                            Text(unit.name(ui), style = displayFont(19), color = if (locked) Muted else Ink, textAlign = TextAlign.Start)
                         }
                         if (!locked) {
                             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -301,7 +290,7 @@ private class PuzzlePlay(val unit: LessonUnit, private val scope: CoroutineScope
         val stars = Puzzle.stars(hinted.size)
         PuzzleScores.record(unit.id, stars)
         reward = AppStore.complete(
-            Rules.SessionResult(kind = Rules.SessionKind.PRACTICE, unitId = null, lessonIndex = null, mistakes = hinted.size, bestCombo = puzzle.entries.size - hinted.size),
+            Rules.SessionResult(kind = Rules.SessionKind.PRACTICE, unitId = null, lessonIndex = null, mistakes = hinted.size, bestCombo = puzzle.entries.size - hinted.size),"puzzle",
         )
         scope.launch {
             delay(1600)

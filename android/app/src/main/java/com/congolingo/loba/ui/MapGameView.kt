@@ -1,6 +1,22 @@
 package com.congolingo.loba.ui
 
+import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.rounded.Book
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import com.congolingo.loba.R
+import com.congolingo.loba.core.appContext
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -73,6 +89,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -116,7 +133,8 @@ import kotlin.math.sqrt
 
 private sealed class MapScreen {
     data object Hub : MapScreen()
-    data class Puzzle(val level: String) : MapScreen()
+    data object Passport : MapScreen()
+    data class Puzzle(val level: String, val first: String? = null) : MapScreen()
     data class Quiz(val ids: List<String>) : MapScreen()
     data object Atlas : MapScreen()
     data object Book : MapScreen()
@@ -140,7 +158,7 @@ fun MapGameView(onClose: () -> Unit) {
         Sfx.play(Sfx.Cue.WHOOSH)
         screen = next
     }
-    LaunchedEffect(Unit) { Satellite.load() }
+    LaunchedEffect(Unit) { Sfx.prepareMap() }
     BackHandler(enabled = screen != MapScreen.Hub) { go(MapScreen.Hub) }
     GameMusic()
 
@@ -164,8 +182,8 @@ fun MapGameView(onClose: () -> Unit) {
                 )
             }
             Column(Modifier.weight(1f)) {
-                Text("Mboka na biso", style = displayFont(20), color = Ink)
-                Text(L("La carte du Congo", "The map of Congo"), style = textFont(13, W.BOLD), color = Muted)
+                Text("Mboka na biso", style = displayFont(19), color = Ink,maxLines=2)
+                Text(L("Carte de la RDC", "DR Congo map"), style = textFont(13, W.BOLD), color = Ink2)
             }
             MusicToggle()
             UiSwitch()
@@ -177,7 +195,8 @@ fun MapGameView(onClose: () -> Unit) {
         ) { shown ->
             when (shown) {
                 MapScreen.Hub -> MapHub(go)
-                is MapScreen.Puzzle -> MapPuzzle(shown.level, go)
+                MapScreen.Passport -> MapPassport(go)
+                is MapScreen.Puzzle -> MapPuzzle(shown.level, shown.first, go)
                 is MapScreen.Quiz -> MapQuiz(shown.ids, go)
                 MapScreen.Atlas -> MapAtlas()
                 MapScreen.Book -> MapBook()
@@ -229,6 +248,7 @@ fun MapCanvas(
     modifier: Modifier = Modifier,
     window: Rect = DRC.shared.whole,
     outlines: Boolean = true,
+    satellite: Boolean = false,
     labels: Set<String> = emptySet(),
     onTap: ((String?) -> Unit)? = null,
     tone: (String) -> MapTone,
@@ -240,8 +260,8 @@ fun MapCanvas(
     val measurer = rememberTextMeasurer()
     val tapped = rememberUpdatedState(onTap)
     val night = hexColor("0d2a45")
-    val sea = hexColor("a9c9e2")
-    val forest = hexColor("3f7d4e")
+    val relief = androidx.compose.ui.graphics.ImageBitmap.imageResource(R.drawable.mboka_relief)
+    val lineInk = hexColor("875026")
     val halo = hexColor("14203a").copy(alpha = 0.8f)
 
     Canvas(
@@ -264,29 +284,27 @@ fun MapCanvas(
         withTransform({ scale(s, s, pivot = Offset.Zero); translate(-window.left, -window.top) }) {
             val whole = drc.whole
             val picture = Satellite.image
-            if (picture != null) {
+            if (satellite && picture != null) {
                 drawImage(picture, dstOffset = IntOffset.Zero, dstSize = IntSize(whole.width.roundToInt(), whole.height.roundToInt()))
+                clipPath(country.outside) {
+                    drawRect(Color.White.copy(alpha = 0.62f), whole.topLeft, whole.size)
+                    drawPath(country.land, Color.White, style = Stroke(7f * window.width / 640f, join = StrokeJoin.Round))
+                }
             } else {
-                drawRect(sea, whole.topLeft, whole.size)
-                drawPath(country.land, forest)
+                drawImage(relief, dstOffset = IntOffset.Zero, dstSize = IntSize(whole.width.roundToInt(),whole.height.roundToInt()),
+                    filterQuality=androidx.compose.ui.graphics.FilterQuality.Medium)
             }
-            // Everything outside the country fades, and the border is drawn only on its outer side.
-            clipPath(country.outside) {
-                drawRect(Color.White.copy(alpha = 0.62f), whole.topLeft, whole.size)
-                drawPath(country.land, Color.White, style = Stroke(7f * window.width / 640f, join = StrokeJoin.Round))
-            }
-
-            val line = 1.3f * window.width / 640f
+            val line = 2f * window.width / 640f
             for (id in drc.ids) {
                 val path = drc.paths.getValue(id)
                 when (tone(id)) {
-                    MapTone.PLACED -> { drawPath(path, drc.color(id).copy(alpha = 0.9f)); drawPath(path, Color.White, style = Stroke(line)) }
+                    MapTone.PLACED -> { drawPath(path, drc.color(id).copy(alpha = if(satellite) 0.60f else 0.91f)); drawPath(path, Color.White, style = Stroke(line)) }
                     MapTone.RIGHT -> { drawPath(path, Leaf); drawPath(path, Color.White, style = Stroke(line)) }
                     MapTone.WRONG -> { drawPath(path, Coral); drawPath(path, Color.White, style = Stroke(line)) }
                     MapTone.HINT -> { drawPath(path, Sun.copy(alpha = 0.5f + beat * 0.4f)); drawPath(path, Sun, style = Stroke(line * 2.4f)) }
-                    MapTone.QUIET -> { drawPath(path, Color.White.copy(alpha = 0.55f)); drawPath(path, Color.White.copy(alpha = 0.7f), style = Stroke(line)) }
-                    MapTone.OPEN -> { drawPath(path, Color.White.copy(alpha = 0.2f)); drawPath(path, Color.White, style = Stroke(line)) }
-                    MapTone.SLOT -> if (outlines) { drawPath(path, Color.White.copy(alpha = 0.14f)); drawPath(path, Color.White.copy(alpha = 0.85f), style = Stroke(line)) }
+                    MapTone.QUIET -> { drawPath(path, hexColor("64442f").copy(alpha = 0.42f)); drawPath(path, Color.White.copy(alpha = 0.7f), style = Stroke(line)) }
+                    MapTone.OPEN -> drawPath(path,lineInk,style=Stroke(line))
+                    MapTone.SLOT -> if (outlines) { drawPath(path, Color.White.copy(alpha = 0.14f)); drawPath(path, lineInk.copy(alpha = 0.9f), style = Stroke(line)) }
                 }
             }
         }
@@ -358,11 +376,9 @@ private fun FactCard(p: Province, full: Boolean = false) {
     val tint = DRC.shared.color(p.id)
     Column(Modifier.fillMaxWidth().card(selected = true, tint = tint).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(56.dp).background(Color.White, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-                Text(p.emoji, fontSize = 32.sp, color = Ink)
-            }
+            Image(painterResource(stops[DRC.shared.region(p.id).id]?.art ?: R.drawable.practice_map),null,Modifier.size(66.dp,60.dp))
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(p.name, style = displayFont(24), color = tint)
+                Text(p.name, style = displayFont(23), color = Ink)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(L("Chef-lieu", "Capital").uppercase(), style = textFont(12, W.HEAVY), color = Muted)
                     Text(p.capital, style = textFont(16, W.HEAVY), color = Ink)
@@ -370,7 +386,7 @@ private fun FactCard(p: Province, full: Boolean = false) {
             }
         }
         Text(p.fact(ui), style = textFont(16, W.BOLD), color = Ink)
-        FactRow(L("On y parle", "People speak"), capitalized(p.language))
+        FactRow(L("Une langue locale", "A local language"), capitalized(p.language))
         if (full) {
             FactRow(L("Peuples", "Peoples"), p.peoples.joinToString(", "))
             FactRow(L("Superficie", "Area"), "${NumberFormat.getIntegerInstance(Locale.forLanguageTag(ui.raw)).format(p.area)} km²")
@@ -388,86 +404,258 @@ private fun FactRow(label: String, value: String) {
     }
 }
 
-// MARK: - Hub
+// MARK: - Mboka na biso
 
-private val pieceOffsets = listOf((-12).dp to (-12).dp, 13.dp to (-2).dp, (-2).dp to 15.dp)
+// Pins on the illustrated board. Puzzle scoring always uses the north-up DRC paths.
+private data class MapStop(val art: Int, val x: Int, val y: Int, val fr: String, val en: String)
+private val modelCenters = mapOf(
+    "ouest" to Offset(148f,217f), "equateur" to Offset(242f,104f),
+    "nord-est" to Offset(476f,73f), "est" to Offset(523f,209f),
+    "centre" to Offset(341f,256f), "sud-est" to Offset(456f,385f)
+)
+private val stops = mapOf(
+    "ouest" to MapStop(R.drawable.mboka_ouest,202,296,"De Kinshasa à l’Atlantique","Kinshasa to the Atlantic"),
+    "equateur" to MapStop(R.drawable.mboka_equateur,281,157,"En pirogue sur le fleuve","By canoe on the Congo"),
+    "nord-est" to MapStop(R.drawable.mboka_nord_est,411,111,"Les okapis de l’Ituri","Okapis of Ituri"),
+    "est" to MapStop(R.drawable.mboka_est,471,239,"Les volcans du Kivu","Volcanoes of Kivu"),
+    "centre" to MapStop(R.drawable.mboka_centre,317,318,"Les tissus du Kasaï","Raffia art of Kasaï"),
+    "sud-est" to MapStop(R.drawable.mboka_sud_est,412,440,"Les chutes de la Lofoï","Lofoi Falls"),
+)
+private fun MapRegion.caption() = stops[id]?.let { L(it.fr,it.en) } ?: L("Carte du Congo","Congo map")
 
 @Composable
-private fun MapHub(go: (MapScreen) -> Unit) {
-    val drc = DRC.shared
-    val ui = AppStore.state.ui
-    val stars = remember { MapProgress.stars }
-    val stamps = remember { MapProgress.stamps }
-    val next = drc.regions.firstOrNull { stars[it.id] == null }
-    val expertOpen = stars["hard"] != null || drc.regions.all { stars[it.id] != null }
-    val wide = mapSideBySide()
-    val map: @Composable (Modifier) -> Unit = { m -> MapCanvas(m, tone = { if (it in stamps) MapTone.PLACED else MapTone.SLOT }) }
-    val rest: @Composable ColumnScope.() -> Unit = {
-        if (!wide) map(Modifier)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            FriendView(Clip.BonoboWelcome, 96.dp, pause = 1.2)
-            Bubble(Modifier.weight(1f, fill = false)) {
-                Text(L("Remets chaque province à sa place et découvre notre pays.", "Put every province back in its place and discover our country."), style = textFont(15, W.BOLD), color = Ink2)
+private fun RiverTraffic() {
+    val clock = rememberAmbient()
+    val ferry = androidx.compose.ui.graphics.ImageBitmap.imageResource(R.drawable.mboka_ferry)
+    val sparkles = remember { listOf(Offset(154f,440f),Offset(330f,489f),Offset(110f,109f),Offset(613f,318f),Offset(392f,32f)) }
+    Canvas(Modifier.fillMaxSize()) {
+        val t=clock.value.toFloat()
+        withTransform({ scale(size.width/640f,size.height/540f,pivot=Offset.Zero) }) {
+            val x=245+48*sin(t*.44f)
+            val y=489+2.4f*sin(t*2.6f)
+            for (i in 0..3) {
+                val phase=t*3+i*1.57f
+                val w=94+18*kotlin.math.cos(phase)
+                drawOval(Color.White.copy(alpha=.38f+.25f*sin(phase)),Offset(x-w*.5f-8,y+14+i*4),androidx.compose.ui.geometry.Size(w,2.6f))
             }
-        }
-        Column(
-            Modifier.fillMaxWidth().background(SunTint, RoundedCornerShape(18.dp)).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${stamps.size}", style = displayFont(34), color = SunShade, modifier = Modifier.alignByBaseline())
-                Text("/ ${drc.ids.size}", style = displayFont(18), color = SunShade, modifier = Modifier.alignByBaseline())
-                Text(L("provinces découvertes", "provinces discovered"), style = textFont(15, W.HEAVY), color = hexColor("6b4d00"), modifier = Modifier.alignByBaseline())
+            withTransform({ translate(x,y);rotate(2.35f*sin(t*2.6f+.9f),Offset.Zero) }) {
+                drawImage(ferry,dstOffset=IntOffset(-50,-36),dstSize=IntSize(100,59),filterQuality=androidx.compose.ui.graphics.FilterQuality.Medium)
             }
-            Meter(stamps.size.toDouble() / drc.ids.size.toDouble(), color = Sun, height = 12.dp)
-        }
-        if (next != null) {
-            ChunkyButton("${L("Jouer", "Play")} · ${next.name(ui)}", kind = Chunky.GREEN) { go(MapScreen.Puzzle(next.id)) }
-        }
-
-        Text(L("Les régions", "The regions"), style = displayFont(22), color = Ink, modifier = Modifier.padding(top = 8.dp))
-        drc.regions.forEachIndexed { i, region ->
-            HubCard(
-                tint = region.tint, selected = region.id == next?.id, eyebrow = "${i + 1} · ${region.provinces.size} provinces",
-                title = region.name(ui), stars = stars[region.id] ?: 0, action = { go(MapScreen.Puzzle(region.id)) },
-            ) {
-                region.provinces.take(3).forEachIndexed { n, id ->
-                    PieceShape(id, Modifier.offset(pieceOffsets[n].first, pieceOffsets[n].second).size(30.dp))
+            for ((i,p) in sparkles.withIndex()) {
+                val v=max(0f,kotlin.math.cos(t*2.3f+i*2.5f))
+                val r=1.4f+6.2f*v*v*v
+                for (d in listOf(Offset(r,0f),Offset(0f,r*1.4f))) {
+                    drawLine(Color.White.copy(alpha=.78f),p-d,p+d,2.6f,androidx.compose.ui.graphics.StrokeCap.Round)
                 }
             }
         }
+    }
+}
 
-        Text(L("Pour les experts", "For experts"), style = displayFont(22), color = Ink, modifier = Modifier.padding(top = 8.dp))
+@Composable
+private fun JourneyBoard(index: Int, stars: Map<String,Int>, select: (Int) -> Unit) {
+    val drc = DRC.shared
+    val choose by rememberUpdatedState(select)
+    val actor = remember { appContext.assets.open("wires-kapi.png").use { BitmapFactory.decodeStream(it).asImageBitmap() } }
+    BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(640f/540f).clip(RoundedCornerShape(24.dp))) {
+        val w = maxWidth
+        val h = maxHeight
+        Image(painterResource(R.drawable.mboka_board),null,Modifier.fillMaxSize().pointerInput(Unit) {
+            detectTapGestures { pt ->
+                val point = Offset(pt.x*640/size.width,pt.y*540/size.height)
+                val near = modelCenters.entries.firstOrNull { (point-it.value).getDistance()<47f }
+                val index = drc.regions.indexOfFirst { it.id==near?.key }
+                if (index >= 0) { choose(index); return@detectTapGestures }
+                val at = Offset(point.x,(point.y-12)/0.76f)
+                drc.province(at)?.let { id ->
+                    val i = drc.regions.indexOfFirst { id in it.provinces }
+                    if (i >= 0) choose(i)
+                }
+            }
+        },contentScale=ContentScale.FillBounds)
+        RiverTraffic()
+        Image(actor,null,Modifier.offset(x=w*.013f,y=h*.935f-w*.12f*actor.height/actor.width).width(w*.24f).aspectRatio(actor.width.toFloat()/actor.height))
+        val clock = rememberAmbient()
+        for ((i, region) in drc.regions.withIndex()) {
+            val point = stops[region.id] ?: continue
+            val active = index == i
+            val done = region.id in stars
+            val d = if(active) 38.dp else 30.dp
+            val label = region.name(AppStore.state.ui)
+            val score = "${stars[region.id] ?: 0} / 3 " + L("étoiles","stars")
+            Box(Modifier.offset(w*point.x/640-23.dp,h*point.y/540-23.dp).size(46.dp)
+                .semantics { contentDescription=label; stateDescription=score; selected=active; role=Role.Button }
+                .tappable { choose(i) },contentAlignment=Alignment.Center) {
+                if (active) Canvas(Modifier.fillMaxSize()) {
+                    val t=if (Motion.still) 0.35f else (.5+.5*sin(clock.value*2.4)).toFloat()
+                    drawCircle(Color.White.copy(alpha=.8f-.6f*t),radius=size.width*(.42f+.16f*t),style=Stroke(2.dp.toPx()))
+                }
+                Box(Modifier.offset(y=3.dp).size(d).background(NightEdge.copy(alpha=.8f),CircleShape))
+                Box(Modifier.size(d).background(if(active) Mango else if(done) LeafShade else Dusk,CircleShape)
+                    .border(2.5.dp,Color.White,CircleShape),contentAlignment=Alignment.Center) {
+                    val color=if(active) NightEdge else Color.White
+                    if(done) Icon(Icons.Rounded.Check,null,Modifier.size(19.dp),tint=color)
+                    else Text((i+1).toString(),style=displayFont(if(active) 22 else 17),color=color)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TurnRegion(forward: Boolean, action: () -> Unit) {
+    Box(Modifier.size(44.dp).background(Grape,CircleShape).semantics { role=Role.Button }.tappable(onClick=action),
+        contentAlignment=Alignment.Center) {
+        Icon(if(forward) Icons.Rounded.ChevronRight else Icons.Rounded.ChevronLeft,
+            if(forward) L("Région suivante","Next region") else L("Région précédente","Previous region"),tint=Color.White)
+    }
+}
+
+@Composable
+private fun MapShortcut(title: String, art: Int, tone: TileTone, modifier: Modifier, action: () -> Unit) {
+    Column(modifier.gameTile(tone,18.dp).semantics(mergeDescendants=true) { role=Role.Button }.tappable(onClick=action)
+        .padding(vertical=9.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+        GameArt(art,Modifier.width(84.dp))
+        Text(title,style=displayFont(16),color=Ink,textAlign=TextAlign.Center)
+    }
+}
+
+@Composable
+private fun MapHub(go: (MapScreen) -> Unit) {
+    var heritage by remember { mutableStateOf(false) }
+    if (heritage) FullScreenCover(onDismiss = { heritage = false }) { WordWires(heritage = true) { heritage = false } }
+    val drc=DRC.shared
+    val ui=AppStore.state.ui
+    val stars=remember { MapProgress.stars }
+    val stamps=remember { drc.ids.filter(MapProgress.stamps.toSet()::contains) }
+    var index by rememberSaveable { mutableIntStateOf(drc.regions.indexOfFirst { it.id !in stars }.coerceAtLeast(0)) }
+    val expertOpen = "hard" in stars || drc.regions.all { it.id in stars }
+    val region=drc.regions[index]
+    val select: (Int)->Unit = { n ->
+        index=(n+drc.regions.size)%drc.regions.size
+        Sfx.play(Sfx.Cue.MBOKA,index); Haptic.tap()
+    }
+    val wide=mapSideBySide()
+    val rest: @Composable ColumnScope.() -> Unit = {
+        if (!wide) JourneyBoard(index,stars,select)
+        Column(Modifier.fillMaxWidth().gameTile(TileTone.DUSK,23.dp).clip(RoundedCornerShape(23.dp))) {
+            Row(Modifier.fillMaxWidth().pointerInput(index) {
+                var distance = 0f
+                detectHorizontalDragGestures(onDragStart={ distance=0f },onDragEnd={
+                    if (kotlin.math.abs(distance)>24.dp.toPx()) select(index+if(distance<0) 1 else -1)
+                }) { _,dx -> distance+=dx }
+            }.padding(horizontal=10.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                TurnRegion(false) { select(index-1) }
+                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                        Text("${index+1} / ${drc.regions.size}  ·  ${region.provinces.size} provinces",style=textFont(13,W.HEAVY),color=Mango)
+                        stars[region.id]?.let { MapStars(it,14.dp) }
+                    }
+                    Text(region.name(ui),style=displayFont(25),color=Color.White,textAlign=TextAlign.Center)
+                    Text(region.caption(),style=textFont(15,W.BOLD),color=CreamInk,textAlign=TextAlign.Center)
+                }
+                TurnRegion(true) { select(index+1) }
+            }
+            ChunkyButton(if (region.id in stars) L("Rejouer","Play again") else L("Jouer","Play"),
+                Modifier.fillMaxWidth().padding(horizontal=15.dp).padding(bottom=14.dp),small=true,
+                leading={ Icon(Icons.Rounded.PlayArrow,null,Modifier.size(19.dp),tint=NightEdge) }
+            ) { go(MapScreen.Puzzle(region.id)) }
+            KubaBand(color=Mango,background=Grape,height=10.dp)
+        }
+        Row(Modifier.fillMaxWidth().gameTile(TileTone.IVORY).semantics(mergeDescendants=true) { role=Role.Button }
+            .tappable { go(MapScreen.Passport) }.padding(14.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),
+            verticalAlignment=Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Book,null,Modifier.size(28.dp),tint=Grape)
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text(L("Mon passeport","My passport"),Modifier.weight(1f),style=displayFont(19),color=Ink)
+                    Text("${stamps.size} / ${drc.ids.size}",style=textFont(15,W.HEAVY),color=Ink)
+                }
+                Meter(stamps.size.toDouble()/drc.ids.size,color=Leaf,height=8.dp)
+            }
+            Icon(Icons.Rounded.ChevronRight,null,tint=Ink)
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+            MapShortcut("Quiz",R.drawable.practice_hunt,TileTone.GOLD,Modifier.weight(1f)) {
+                go(MapScreen.Quiz((if(stamps.size>=4) stamps else drc.ids).shuffled().take(8)))
+            }
+            MapShortcut("Atlas",R.drawable.practice_map,TileTone.MINT,Modifier.weight(1f)) { go(MapScreen.Atlas) }
+            MapShortcut(L("Cultures","Culture"),R.drawable.practice_books,TileTone.LILAC,Modifier.weight(1f)) { go(MapScreen.Book) }
+        }
+        MapShortcut(L("Histoire et cultures", "History & culture"),R.drawable.practice_books,TileTone.LILAC,Modifier.fillMaxWidth()) { heritage = true }
+        Text(L("Défis nationaux", "National challenges"), style = displayFont(22), color = Ink, modifier = Modifier.padding(top = 8.dp))
         HubCard(
             tint = Coral, eyebrow = "26 provinces", title = L("Mode difficile", "Hard mode"),
-            text = if (stars["hard"] == null) L("Tout le pays d’un coup : pas de régions, pas d’indices.", "The whole country at once: no regions, no hints.") else null,
+            text = if (stars["hard"] == null) L("26 provinces sans indices écrits.", "26 provinces without written hints.") else null,
             stars = stars["hard"], action = { go(MapScreen.Puzzle("hard")) },
-        ) { Text("🔥", fontSize = 32.sp, color = Ink) }
+        ) { Art("flame",36.dp) }
         HubCard(
             tint = Sun, eyebrow = "26 provinces", title = L("Le grand défi", "The big challenge"),
             text = if (expertOpen) (if (stars["all"] == null) L("Les 26 provinces, sans les contours.", "All 26 provinces, without the outlines.") else null)
             else L("Termine le mode difficile ou les 6 régions pour l’ouvrir.", "Finish hard mode or the 6 regions to open it."),
             stars = if (expertOpen) stars["all"] else null, enabled = expertOpen, action = { go(MapScreen.Puzzle("all")) },
-        ) { Text(if (expertOpen) "🏆" else "🔒", fontSize = 32.sp, color = Ink) }
+        ) { if (expertOpen) Art("trophy",36.dp) else Art("chestLocked",36.dp) }
 
-        Text(L("Encore plus", "Even more"), style = displayFont(22), color = Ink, modifier = Modifier.padding(top = 8.dp))
-        HubCard(
-            tint = Plum, title = L("Quiz éclair", "Quick quiz"), text = L("Où est-ce ? Quel est le chef-lieu ?", "Where is it? What is its capital?"),
-            action = { go(MapScreen.Quiz((if (stamps.size >= 4) stamps else drc.ids).shuffled().take(8))) },
-        ) { Text("⚡", fontSize = 32.sp, color = Ink) }
-        HubCard(tint = Leaf, title = "Atlas", text = L("Touche une province pour tout savoir.", "Tap a province to learn all about it."), action = { go(MapScreen.Atlas) }) {
-            Text("🧭", fontSize = 32.sp, color = Ink)
-        }
-        HubCard(tint = SunShade, title = L("Histoire et cultures", "History and cultures"), text = L("Un magazine à explorer.", "A magazine to explore."), action = { go(MapScreen.Book) }) {
-            Text("📜", fontSize = 32.sp, color = Ink)
-        }
-        MapCredits()
+        Text("© OpenStreetMap",style=textFont(11),color=Ink2,textAlign=TextAlign.Center,modifier=Modifier.fillMaxWidth())
     }
-    if (wide) MapSplit(map, side = rest)
-    else Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp), content = rest,
-    )
+    if (wide) MapSplit({ JourneyBoard(index,stars,select) },side=rest)
+    else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=15.dp).padding(bottom=22.dp),
+        verticalArrangement=Arrangement.spacedBy(12.dp),content=rest)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MapPassport(go:(MapScreen)->Unit) {
+    val drc=DRC.shared
+    val collected=remember { MapProgress.stamps.intersect(drc.ids.toSet()) }
+    var inspected by rememberSaveable { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(bottom=22.dp),
+        verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        GameHeading(L("Passeport","Passport"),"${collected.size} / ${drc.ids.size}")
+        Text(L("Touche un timbre pour le revoir ou une case vide pour la compléter.",
+            "Tap a stamp to revisit it, or choose a missing one to play for it."),style=textFont(15,W.BOLD),color=Ink2)
+        for(r in drc.regions) {
+            Column(Modifier.fillMaxWidth().gameTile(TileTone.IVORY).padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Image(painterResource(stops[r.id]?.art ?: R.drawable.practice_map),null,Modifier.size(64.dp,58.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(r.name(AppStore.state.ui),style=displayFont(21),color=Ink)
+                        Text(r.caption(),style=textFont(14,W.BOLD),color=Ink2)
+                    }
+                    Text("${r.provinces.count { it in collected }}/${r.provinces.size}",style=textFont(14,W.HEAVY),color=Ink)
+                }
+                FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),
+                    verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    for(id in r.provinces) {
+                        val earned=id in collected
+                        val shape=RoundedCornerShape(13.dp)
+                        val description=if(earned) L("Relire","Read again") else L("Jouer","Play")
+                        Box(Modifier.width(96.dp).background(if(earned) r.tint.copy(alpha=.14f) else Paper,shape)
+                            .border(1.5.dp,if(earned) r.tint else LineShade,shape)
+                            .semantics(mergeDescendants=true) { role=Role.Button;stateDescription=description }
+                            .tappable {
+                                if(earned) { Sfx.play(Sfx.Cue.PAGE);Haptic.tap();inspected=id }
+                                else go(MapScreen.Puzzle(r.id,id))
+                            }.padding(vertical=9.dp)) {
+                            Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                                PieceShape(id,Modifier.size(50.dp,40.dp).alpha(if(earned) 1f else .28f))
+                                Text(drc.province(id).name,Modifier.heightIn(min=32.dp),style=textFont(14,W.HEAVY),color=Ink,textAlign=TextAlign.Center)
+                            }
+                            if(earned) Icon(Icons.Rounded.Check,null,Modifier.align(Alignment.TopEnd).size(18.dp),tint=LeafShade)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    inspected?.let { id ->
+        Sheet(onDismiss={ inspected=null },container=Paper) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+                FactCard(drc.province(id),full=true)
+                ChunkyButton(L("Fermer","Close")) { inspected=null }
+            }
+        }
+    }
 }
 
 @Composable
@@ -508,14 +696,21 @@ private fun MapCredits() {
 
 // MARK: - Puzzle: drag each province to its place
 
-private class PuzzleGame(val level: String) {
+private class PuzzleGame(val level: String, first: String?) {
     val drc = DRC.shared
     val region: MapRegion? = drc.regions.firstOrNull { it.id == level }
     val ids: List<String> = region?.provinces ?: drc.ids
     val window: Rect = if (region == null) drc.whole else drc.frame(ids)
     val hard = level == "hard"
 
-    var queue by mutableStateOf(ids.shuffled())
+    private fun startingOrder(first: String?): List<String> {
+        if(region == null) return ids.shuffled()
+        val stamps=MapProgress.stamps.toSet()
+        val (fresh,known)=ids.filter { it != first }.shuffled().partition { it !in stamps }
+        return listOfNotNull(first?.takeIf { it in ids })+fresh+known
+    }
+    var newStamp by mutableStateOf(false)
+    var queue by mutableStateOf(startingOrder(first))
     var placed by mutableStateOf(listOf<String>())
     var misses by mutableStateOf(mapOf<String, Int>())
     var note by mutableStateOf<String?>(null)
@@ -560,7 +755,9 @@ private class PuzzleGame(val level: String) {
 
     fun attempt(id: String, target: String?) {
         if (target == id) {
-            Sfx.play(Sfx.Cue.CORRECT, placed.size + 1); Haptic.success()
+            newStamp = id !in MapProgress.stamps
+            if (newStamp) Sfx.play(Sfx.Cue.MBOKA_STAMP) else Sfx.play(Sfx.Cue.CORRECT, placed.size + 1)
+            Haptic.success()
             MapProgress.stamp(id)
             note = null; wrong = null
             placed = placed + id
@@ -580,14 +777,14 @@ private class PuzzleGame(val level: String) {
     fun finish() {
         if (xp != null) return
         MapProgress.record(level, stars)
-        xp = AppStore.complete(Rules.SessionResult(kind = Rules.SessionKind.PRACTICE, unitId = null, lessonIndex = null, mistakes = totalMisses, bestCombo = ids.size)).xp
+        xp = AppStore.complete(Rules.SessionResult(kind = Rules.SessionKind.PRACTICE, unitId = null, lessonIndex = null, mistakes = totalMisses, bestCombo = ids.size),"map").xp
         Sfx.play(Sfx.Cue.COMPLETE); Haptic.success()
     }
 }
 
 @Composable
-private fun MapPuzzle(level: String, go: (MapScreen) -> Unit) {
-    val game = remember(level) { PuzzleGame(level) }
+private fun MapPuzzle(level: String, first: String?, go: (MapScreen) -> Unit) {
+    val game = remember(level, first) { PuzzleGame(level, first) }
     val drc = game.drc
     val region = game.region
     val ids = game.ids
@@ -667,7 +864,7 @@ private fun MapPuzzle(level: String, go: (MapScreen) -> Unit) {
                     if (shown == null) Spacer(Modifier.fillMaxWidth())
                     else if (shown.startsWith("fact:")) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(L("Bien joué !", "Well done!"), style = displayFont(20), color = LeafShade)
+                            Text(if(game.newStamp) L("Nouveau timbre !","New passport stamp!") else L("Bien joué !","Well done!"),style=displayFont(19),color=Grape)
                             FactCard(drc.province(shown.removePrefix("fact:")))
                             ChunkyButton(L("Continuer", "Continue"), kind = Chunky.GREEN) {
                                 game.reveal = null
@@ -681,8 +878,11 @@ private fun MapPuzzle(level: String, go: (MapScreen) -> Unit) {
         else if (wide) MapSplit(map) { progress(); tray() }
         else Column(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             progress()
-            map(Modifier)
-            tray()
+            val maxMap = (LocalConfiguration.current.screenHeightDp * 0.43f).dp
+            Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) { map(Modifier.widthIn(max=maxMap)) }
+            if (game.reveal != null) Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom=18.dp)) {
+                tray()
+            } else tray()
         }
 
         // The piece in the hand, drawn at the map's own scale.
@@ -948,6 +1148,7 @@ private fun MapQuiz(ids: List<String>, go: (MapScreen) -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MapAtlas() {
+    LaunchedEffect(Unit) { Satellite.load() }
     val drc = DRC.shared
     val ui = AppStore.state.ui
     var id by remember { mutableStateOf<String?>(null) }
@@ -955,7 +1156,7 @@ private fun MapAtlas() {
     val wide = mapSideBySide()
     val map: @Composable (Modifier) -> Unit = { m ->
         MapCanvas(
-            m, labels = if (chosen == null) emptySet() else setOf(chosen),
+            m, satellite = true, labels = if (chosen == null) emptySet() else setOf(chosen),
             onTap = { tapped ->
                 if (tapped != null) {
                     Sfx.play(Sfx.Cue.TILE, max(0, drc.ids.indexOf(tapped))); Haptic.tap()

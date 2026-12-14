@@ -140,6 +140,8 @@ fun GuessWordGame(words: List<Word>, ui: UiLang, notebook: String, onClose: () -
         val word = deck.getOrNull(index) ?: return
         feedback = correct
         if (correct) {
+            com.congolingo.loba.core.League.record("guess")
+            com.congolingo.loba.core.League.record("word",word.term)
             scored += 1
             Sfx.play(Sfx.Cue.CORRECT, scored.coerceAtMost(5))
             Haptic.success()
@@ -271,9 +273,7 @@ fun GuessWordGame(words: List<Word>, ui: UiLang, notebook: String, onClose: () -
         ) {
             when (phase) {
                 GuessPhase.INTRO -> {
-                    FriendView(Clip.BonoboWelcome, 96.dp, pause = 1.2)
-                    KubaBand(Modifier.widthIn(max = 170.dp).clip(CircleShape), height = 8.dp)
-                    Text(L("Devine le mot", "Guess the word"), style = displayFont(32), color = fg, textAlign = TextAlign.Center)
+                    GameIntro(com.congolingo.loba.R.drawable.practice_guess,L("Devine le mot","Guess the word"),L("Jouez à deux.","Play with a partner."),TileTone.LILAC)
                     Text(
                         L("Tiens le téléphone contre ton front, écran vers ton partenaire. Ton partenaire décrit le mot sans le dire. Devine-le dans la langue que tu apprends.", "Hold the phone to your forehead with the screen facing your partner. They describe the word without saying it. Guess it aloud in the language you’re learning."),
                         style = body, color = fg, textAlign = TextAlign.Center,

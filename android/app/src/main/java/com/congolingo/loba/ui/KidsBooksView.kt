@@ -76,18 +76,32 @@ fun KidsBooksView(onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().then(if (selected == null) Modifier.verticalScroll(scroll) else Modifier).readable(680.dp).padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (selected == null) {
-            Button(onClick = onClose) { Text(L("Fermer", "Close")) }
-            Text(L("Livres pour enfants", "Kids’ storybooks"), style = displayFont(30), color = Ink)
+            TextButton(onClick=onClose) { Text(L("Fermer","Close"),style=textFont(16,W.HEAVY),color=Grape) }
+            GameIntro(com.congolingo.loba.R.drawable.practice_books,L("Livres illustrés","Storybooks"),
+                L("Lis et écoute en lingala.","Read and listen in Lingala."),TileTone.PEACH)
             for (i in 0 until books.length()) {
                 val item = books.getJSONObject(i)
-                Button(onClick = { selection = item.getString("id") }, modifier = Modifier.fillMaxWidth()) {
-                    Text(item.getString("title"), style = textFont(22))
+                val art = item.optJSONArray("pages")?.optJSONObject(0)?.optString("art").orEmpty()
+                val cover = remember(art) {
+                    if (art.isEmpty()) null else runCatching {
+                        val options = BitmapFactory.Options().apply { inSampleSize = 4 }
+                        context.assets.open("$art.jpg").use { BitmapFactory.decodeStream(it,null,options)?.asImageBitmap() }
+                    }.getOrNull()
+                }
+                Row(Modifier.fillMaxWidth().padding(top=8.dp).gameTile(TileTone.IVORY)
+                    .tappable { selection = item.getString("id") }.padding(12.dp),verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    if (cover!=null) Image(cover,null,Modifier.size(68.dp).clip(RoundedCornerShape(12.dp)))
+                    else GameArt(com.congolingo.loba.R.drawable.practice_books,Modifier.width(68.dp))
+                    Text(item.getString("title"),Modifier.weight(1f),style=displayFont(21),color=Ink)
+                    Text("›",style=displayFont(24),color=Grape)
                 }
             }
         } else {
             val book = selected
             val pages = book.getJSONArray("pages")
             val pager = rememberPagerState { pages.length() }
+            LaunchedEffect(pager.settledPage) { if(pages.length()>1 && pager.settledPage==pages.length()-1) com.congolingo.loba.core.League.record("book") }
             val paper = remember {
                 val bitmap = context.assets.open("book-paper.jpg").use { BitmapFactory.decodeStream(it).asImageBitmap() }
                 ShaderBrush(ImageShader(bitmap, TileMode.Repeated, TileMode.Repeated))

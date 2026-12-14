@@ -20,7 +20,7 @@ object Sfx {
     enum class Cue {
         TAP, POP, WHOOSH, WRONG, HEART, COIN, CHEST, TICK, COMPLETE, STREAK, SPLASH, CALL, DRUM, SHAKER,
         /** These change with `n`: the note in a tune, the length of a combo, the page of a story. */
-        TILE, CORRECT, PAGE,
+        TILE, CORRECT, PAGE, WIRE, WIRE_WIN, WIRE_MISS, WIRE_UNDO, WIRE_HINT, WIRE_END, RIVER_PADDLE, MBOKA, MBOKA_STAMP,
     }
 
     // Loading a sound takes a while: far too long for the main thread, where it would freeze the screen on a tap.
@@ -53,11 +53,30 @@ object Sfx {
         }
     }
 
+    fun prepareMap() {
+        if (!AppStore.state.sound || Prefs.store.getBoolean("loba-mute-all", false)) return
+        queue.execute {
+            for (i in 0..5) sound("mboka$i")
+            sound("mboka_stamp")
+        }
+    }
+
+    fun prepareWires() {
+        if (!AppStore.state.sound || Prefs.store.getBoolean("loba-mute-all", false)) return
+        queue.execute {
+            for (i in 0..8) sound("wire$i")
+            for (cue in listOf(Cue.WIRE_WIN, Cue.WIRE_MISS, Cue.WIRE_UNDO, Cue.WIRE_HINT, Cue.WIRE_END))
+                sound(cue.name.lowercase())
+        }
+    }
+
     fun stopAll() { waiting.clear(); pool.autoPause() }
 
     fun play(cue: Cue, n: Int = 1) {
         if (!AppStore.state.sound || Prefs.store.getBoolean("loba-mute-all", false)) return
         val name = when (cue) {
+            Cue.MBOKA -> "mboka${n.coerceIn(0, 5)}"
+            Cue.WIRE -> "wire${n.coerceIn(0, 8)}"
             Cue.TILE -> "tile${((n % 6) + 6) % 6}"
             Cue.CORRECT -> "correct${n.coerceIn(1, 5)}"
             Cue.PAGE -> "page${((n % 8) + 8) % 8}"
@@ -106,7 +125,11 @@ object Music {
         loaded = true
         on = Prefs.store.getBoolean(key, true)
     }
-    private fun wanted() = on && !mutedAll && front && !speaking && !interrupted
+    private var speechRound = false
+    fun practiceSpeech(value: Boolean) { speechRound = value; sync() }
+    private var playingReward = false
+    fun celebrating(playing: Boolean) { playingReward = playing; sync() }
+    private fun wanted() = !playingReward && on && !mutedAll && front && !speaking && !speechRound && !interrupted
     private fun release() {
         try { player?.release() } catch (_: Exception) {}
         player = null; ready = false
@@ -173,9 +196,9 @@ object Voice {
 
     private var didFinish: ((Boolean) -> Unit)? = null
 
-    fun say(word: Word, automatic: Boolean = false, finished: ((Boolean) -> Unit)? = null) {
+    fun say(word: Word, automatic: Boolean = false, localClip: String? = null, finished: ((Boolean) -> Unit)? = null) {
         val id = word.audio
-        if (Music.mutedAll || (automatic && !AppStore.state.voice) || id == null) {
+        if (Music.mutedAll || (automatic && !AppStore.state.voice) || (id == null && localClip == null)) {
             finished?.invoke(false)
             return
         }
@@ -186,7 +209,11 @@ object Voice {
             val mp = MediaPlayer()
             player = mp
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            mp.setDataSource(Api.audioURL(id))
+            if (localClip != null) {
+                appContext.assets.openFd(if(localClip.startsWith("kc_")) "$localClip.wav" else "radio/$localClip.wav").use {
+                    mp.setDataSource(it.fileDescriptor, it.startOffset, it.length)
+                }
+            } else mp.setDataSource(Api.audioURL(requireNotNull(id)))
             mp.setOnPreparedListener { if (player === it) it.start() }
             mp.setOnCompletionListener { if (player === it) finish(true) }
             mp.setOnErrorListener { source, _, _ -> if (player === source) stop(); true }

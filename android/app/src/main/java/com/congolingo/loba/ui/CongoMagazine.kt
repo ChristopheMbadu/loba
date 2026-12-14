@@ -67,6 +67,8 @@ private data class MagazinePage(val id: String, val title: String, val intro: St
 
 @Composable
 fun CongoMagazine() {
+    var heritage by remember { mutableStateOf(false) }
+    if (heritage) FullScreenCover(onDismiss = { heritage = false }) { WordWires(heritage = true) { heritage = false } }
     var section by remember { mutableIntStateOf(0) }
     val ui = AppStore.state.ui
     val labels = listOf(L("Terres", "Places"), L("Histoire", "History"), L("Cultures", "Culture"), L("Repères", "Facts"))
@@ -82,7 +84,9 @@ fun CongoMagazine() {
                 Text(L("Le Congo se raconte", "Congo, page by page"), style = displayFont(22), color = Ink)
                 Text(L("Un petit voyage à chaque page", "A little adventure on every page"), style = textFont(12), color = Muted)
             }
-            Text("🇨🇩", fontSize = 28.sp)
+            TextButton(onClick = { heritage = true },modifier = Modifier.background(SkyShade, RoundedCornerShape(24.dp))) {
+                Text(L("Défis", "Play"),style = displayFont(15),color = Color.White)
+            }
         }
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             labels.forEachIndexed { i, label ->

@@ -78,6 +78,8 @@ object Api {
 
     fun url(path: String): String = origin + (if (path.startsWith("/")) path else "/$path")
 
+    internal suspend fun league(data:JSONObject) = call("/api/learn/league","POST",data)
+
     private suspend fun call(path: String, method: String = "GET", body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(url(path)).header("Accept", "application/json")
         if (method != "GET") {

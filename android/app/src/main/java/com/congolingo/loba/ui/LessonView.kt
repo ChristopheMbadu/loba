@@ -235,7 +235,7 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
             unitId = lesson?.unit?.id, lessonIndex = lesson?.index, mistakes = session.mistakes, bestCombo = session.bestCombo,
         )
         val earned = AppStore.complete(result)
-        Sfx.play(Sfx.Cue.COMPLETE)
+        if (earned.celebration == null) Sfx.play(Sfx.Cue.COMPLETE)
         reward = earned
     }
 
@@ -347,8 +347,7 @@ fun LessonView(mode: LessonMode, onClose: () -> Unit) {
                     Modifier.height(102.dp).zIndex(1f))
                 Column(Modifier.fillMaxWidth().background(Paper, RoundedCornerShape(26.dp)).padding(22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text(L("Quitter cette leçon ?", "Leave this lesson?"), style = displayFont(26), color = Cocoa, textAlign = TextAlign.Center)
-                    KubaBand(height = 12.dp)
+                    Text(L("Quitter cette leçon ?", "Leave this lesson?"), style = displayFont(26), color = Ink, textAlign = TextAlign.Center)
                     ChunkyButton(L("Continuer à jouer", "Keep playing")) { confirmQuit = false }
                     ChunkyButton(L("Quitter la leçon", "Leave lesson"), kind = Chunky.OUTLINE) {
                         confirmQuit = false
@@ -387,7 +386,7 @@ private fun Header(session: LessonSession, hearts: Boolean, close: () -> Unit) {
     Column(Modifier.fillMaxWidth().zIndex(1f)) {
         Row(Modifier.readable().padding(start = 6.dp, end = 14.dp, top = 6.dp), verticalAlignment = Alignment.Bottom) {
             Box(Modifier.size(44.dp).tappable(onClick = close), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Close, L("Quitter la leçon", "Leave the lesson"), Modifier.size(24.dp), tint = Cocoa.copy(alpha = 0.7f))
+                Icon(Icons.Rounded.Close, L("Quitter la leçon", "Leave the lesson"), Modifier.size(24.dp), tint = Ink2)
             }
             Spacer(Modifier.width(8.dp))
             LessonTrail(session.solved, session.total, session.combo, stumbled = session.status == SessionStatus.WRONG, last = left <= 1, modifier = Modifier.weight(1f))
@@ -410,7 +409,7 @@ private fun Header(session: LessonSession, hearts: Boolean, close: () -> Unit) {
             if (session.combo >= 2) NgomaChip(session.combo)
             else if (session.mistakes == 0 && session.solved >= 1) Text("✦ ${L("Sans faute", "Flawless so far")}", style = textFont(13, W.HEAVY), color = LeafShade)
         }
-        KubaBand(Modifier.alpha(0.85f), color = Cocoa, background = Sand, height = 10.dp)
+        KubaBand(Modifier.alpha(0.56f), color = Grape, background = Sand, height = 6.dp)
     }
 }
 
@@ -506,13 +505,17 @@ private fun ExerciseView(exercise: Exercise, answer: LessonAnswer?, onAnswer: (L
                         Modifier.size(110.dp)
                             .drawBehind {
                                 val r = CornerRadius(28.dp.toPx())
-                                drawRoundRect(SkyShade, Offset(0f, 6.dp.toPx()), size, r)
-                                drawRoundRect(Sky, Offset.Zero, size, r)
+                                drawRoundRect(NightEdge, Offset(0f, 6.dp.toPx()), size, r)
+                                drawRoundRect(Grape, Offset.Zero, size, r)
                             }
                             .tappable { Voice.say(k.word) },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.AutoMirrored.Rounded.VolumeUp, L("Écouter", "Listen"), Modifier.size(54.dp), tint = Color.White) }
                 }
+                Text(
+                    L("Pas de son ? Monte le volume multimédia et touche le haut-parleur pour réécouter.", "No sound? Turn up your media volume, then tap the speaker to listen again."),
+                    style = textFont(15), color = Ink
+                )
                 Choices(k.options, k.word, answer, onAnswer, locked) { it.term }
             }
             is ExerciseKind.Match -> {
@@ -552,7 +555,7 @@ private fun Prompt(text: String, word: Word?) {
         KapiView(height = 84.dp)
         Bubble(Modifier.weight(1f, fill = false).tappable(enabled = word != null) { word?.let { Voice.say(it) } }) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (word != null && word.audio != null) Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(22.dp), tint = Sky)
+                if (word != null && word.audio != null) Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(22.dp), tint = Grape)
                 Text(text, style = textFont(20, W.HEAVY), color = Ink)
             }
         }
@@ -565,7 +568,7 @@ private fun Choices(options: List<Word>, correct: Word, answer: LessonAnswer?, o
         options.forEachIndexed { i, option ->
             key(option) {
                 val picked = answer == LessonAnswer.Choice(option)
-                val tint = if (!locked) Sky else if (option == correct) Leaf else if (picked) Coral else Sky
+                val tint = if (!locked) Grape else if (option == correct) Leaf else if (picked) Coral else Grape
                 val scale by animateFloatAsState(if (picked) 1.02f else 1f, bouncy(0.2, 0.5), label = "pick")
                 Row(
                     Modifier.fillMaxWidth()
@@ -579,8 +582,8 @@ private fun Choices(options: List<Word>, correct: Word, answer: LessonAnswer?, o
                     horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val marked = picked || (locked && option == correct)
-                    DiamondBadge("${i + 1}", if (marked) tint else Cocoa, filled = marked)
-                    Text(label(option), style = textFont(18, W.BOLD), color = Ink, modifier = Modifier.weight(1f))
+                    DiamondBadge("${i + 1}", if (marked) tint else Ink2, filled = marked)
+                    Text(label(option), style = textFont(18, W.HEAVY), color = Ink, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -616,7 +619,7 @@ private fun MatchBoard(pairs: List<Word>, draft: LessonDraft, locked: Boolean, c
                 .patch(if (wrong == null) Sand else CoralTint, radius = 14.dp, lift = 0.dp).padding(horizontal = 14.dp, vertical = 8.dp).heightIn(min = 44.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(instruction, style = textFont(15, W.BOLD), color = if (wrong == null) Cocoa else CoralShade, modifier = Modifier.weight(1f))
+            Text(instruction, style = textFont(15, W.BOLD), color = if (wrong == null) Ink else CoralShade, modifier = Modifier.weight(1f))
             Text("${matched.size}/${pairs.size}", style = displayFont(18), color = LeafShade)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
@@ -644,7 +647,7 @@ private fun MatchBoard(pairs: List<Word>, draft: LessonDraft, locked: Boolean, c
 @Composable
 private fun RowScope.MatchColumn(pairs: List<Word>, indices: List<Int>, title: String, left: Boolean, selected: Int?, wrong: Int?, matched: Set<Int>, locked: Boolean, tap: (Int) -> Unit) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(title.uppercase(), style = textFont(13, W.HEAVY), color = Cocoa.copy(alpha = 0.7f))
+        Text(title.uppercase(), style = textFont(13, W.HEAVY), color = Ink2)
         indices.forEach { i ->
             key(i) {
                 val complete = i in matched
@@ -655,7 +658,7 @@ private fun RowScope.MatchColumn(pairs: List<Word>, indices: List<Int>, title: S
                 val scale by animateFloatAsState(if (picked) 1.03f else 1f, bouncy(0.2, 0.5), label = "pick")
                 Row(Modifier.fillMaxWidth().semantics { stateDescription = if (complete) L("Trouvée", "Matched") else if (picked) L("Sélectionné", "Selected") else "" }
                     .graphicsLayer { scaleX = scale; scaleY = scale }
-                    .card(selected = picked || complete || incorrect, tint = if (complete) thread else if (incorrect) Coral else Sky)
+                    .card(selected = picked || complete || incorrect, tint = if (complete) thread else if (incorrect) Coral else Grape)
                     .tappable(enabled = !locked && !complete) { tap(i) }
                     .padding(horizontal = 12.dp, vertical = 8.dp).heightIn(min = 44.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (complete) KubaMotif(i, thread, 26.dp)
@@ -743,8 +746,50 @@ private fun TypeField(locked: Boolean, initial: String, submit: () -> Unit, chan
 
 // MARK: - Lesson complete
 
+private enum class FinishStage { RESULTS, CHEST, REVEAL }
+
 @Composable
 private fun CompleteView(reward: Rules.Reward, accuracy: Int, combo: Int, practice: Boolean, done: () -> Unit) {
+    if (reward.celebration != null) {
+        ElongaResult(reward.celebration, reward, accuracy, combo, done)
+        return
+    }
+    var stage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(FinishStage.RESULTS) }
+    var opened by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (stage == FinishStage.REVEAL) {
+        Celebration(reward, accuracy, combo, practice, done)
+        return
+    }
+    Column(
+        Modifier.fillMaxSize().background(Paper).systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (stage == FinishStage.RESULTS) {
+            val progress = remember { Animatable(0f) }
+            LaunchedEffect(accuracy) {
+                progress.animateTo(accuracy / 100f, tween(if (Motion.still) 0 else 700))
+            }
+            OkapiView(OkapiMood.CHEER, 132.dp)
+            Text(if (practice) L("Pratique terminée !", "Practice done!") else L("Leçon terminée !", "Lesson complete!"), style = displayFont(32), color = Ink)
+            Text(L("Précision", "Accuracy") + " · $accuracy%", style = textFont(18, W.BOLD), color = Ink)
+            androidx.compose.material3.LinearProgressIndicator(progress = { progress.value }, modifier = Modifier.fillMaxWidth(), color = LeafShade)
+            ChunkyButton(L("Découvrir le coffre", "See your chest")) { stage = FinishStage.CHEST }
+        } else {
+            GoldenChest(opened, true, 160.dp, Modifier.tappable { opened = true })
+            ChunkyButton(L("Ouvrir le coffre", "Open chest"), enabled = !opened) { opened = true }
+            LaunchedEffect(opened) {
+                if (opened) {
+                    if (!Motion.still) delay(800)
+                    stage = FinishStage.REVEAL
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Celebration(reward: Rules.Reward, accuracy: Int, combo: Int, practice: Boolean, done: () -> Unit) {
     var shown by remember { mutableStateOf(false) }
     val pop by animateFloatAsState(if (shown) 1f else 0f, bouncy(0.7, 0.5), label = "shown")
     val xp = remember { Animatable(0f) }
@@ -773,7 +818,7 @@ private fun CompleteView(reward: Rules.Reward, accuracy: Int, combo: Int, practi
                 // The end of the trail: the okapi has reached the chest.
                 Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp), verticalAlignment = Alignment.Bottom) {
                     OkapiView(OkapiMood.CHEER, 164.dp, Modifier.graphicsLayer { translationX = -60.dp.toPx() * (1f - pop) })
-                    GoldenChest(true, true, 84.dp, Modifier.zIndex(1f).offset(x = (-12).dp).padding(bottom = 6.dp).graphicsLayer {
+                    GoldenChest(true, false, 84.dp, Modifier.zIndex(1f).offset(x = (-12).dp).padding(bottom = 6.dp).graphicsLayer {
                         transformOrigin = TransformOrigin(0.5f, 1f); val k = (0.4f + 0.6f * pop).coerceAtLeast(0f); scaleX = k; scaleY = k
                     })
                     // The elephant trumpets for a lesson finished; it faces the chest from the other side.
